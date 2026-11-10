@@ -1,0 +1,597 @@
+{
+ "a": {
+  "mode": "a",
+  "cases": 32,
+  "points": 640,
+  "missing": 0,
+  "position_mm": {
+   "median": 0.0,
+   "p99": 0.0,
+   "max": 0.0361
+  },
+  "velocity_mm_per_s": {
+   "median": 0.0,
+   "max": 0.0
+  },
+  "per_satellite": {
+   "5": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "4632": {
+    "points": 5,
+    "matched": 5,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "6251": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "8195": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "9880": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.01,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "9998": {
+    "points": 14,
+    "matched": 14,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "11801": {
+    "points": 5,
+    "matched": 5,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "14128": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "16925": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "20413": {
+    "points": 70,
+    "matched": 70,
+    "extra": 25,
+    "max_mm": 0.036,
+    "max_mm_per_s": 0.0,
+    "error": [
+     1844345.0,
+     6
+    ]
+   },
+   "21897": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "22312": {
+    "points": 23,
+    "matched": 23,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     494.2028672,
+     1
+    ]
+   },
+   "22674": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "23177": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "23333": {
+    "points": 15,
+    "matched": 15,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "23599": {
+    "points": 37,
+    "matched": 37,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "24208": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "25954": {
+    "points": 26,
+    "matched": 26,
+    "extra": -1,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "26900": {
+    "points": 4,
+    "matched": 4,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "26975": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28057": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28129": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28350": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     1560.0,
+     1
+    ]
+   },
+   "28623": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28626": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28872": {
+    "points": 11,
+    "matched": 11,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     55.0,
+     6
+    ]
+   },
+   "29141": {
+    "points": 22,
+    "matched": 22,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     440.0,
+     6
+    ]
+   },
+   "29238": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "33333": {
+    "points": 5,
+    "matched": 5,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     25.0,
+     4
+    ]
+   },
+   "33334": {
+    "points": 1,
+    "matched": 0,
+    "extra": 0,
+    "max_mm": null,
+    "max_mm_per_s": null,
+    "error": [
+     0.0,
+     3
+    ]
+   },
+   "33335": {
+    "points": 73,
+    "matched": 73,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "88888": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   }
+  }
+ },
+ "i": {
+  "mode": "i",
+  "cases": 32,
+  "points": 640,
+  "missing": 0,
+  "position_mm": {
+   "median": 0.0,
+   "p99": 837459.6616,
+   "max": 963987.4244
+  },
+  "velocity_mm_per_s": {
+   "median": 0.0,
+   "max": 389.23236
+  },
+  "per_satellite": {
+   "5": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "4632": {
+    "points": 5,
+    "matched": 5,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "6251": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "8195": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "9880": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "9998": {
+    "points": 14,
+    "matched": 14,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "11801": {
+    "points": 5,
+    "matched": 5,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "14128": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "16925": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "20413": {
+    "points": 70,
+    "matched": 70,
+    "extra": 25,
+    "max_mm": 0.036,
+    "max_mm_per_s": 0.0,
+    "error": [
+     1844345.0,
+     6
+    ]
+   },
+   "21897": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "22312": {
+    "points": 23,
+    "matched": 23,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     494.2028672,
+     1
+    ]
+   },
+   "22674": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "23177": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "23333": {
+    "points": 15,
+    "matched": 15,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "23599": {
+    "points": 37,
+    "matched": 37,
+    "extra": 0,
+    "max_mm": 963987.424,
+    "max_mm_per_s": 389.2324,
+    "error": null
+   },
+   "24208": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "25954": {
+    "points": 26,
+    "matched": 26,
+    "extra": -1,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "26900": {
+    "points": 4,
+    "matched": 4,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "26975": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28057": {
+    "points": 25,
+    "matched": 25,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28129": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28350": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     1560.0,
+     1
+    ]
+   },
+   "28623": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28626": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "28872": {
+    "points": 11,
+    "matched": 11,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     55.0,
+     6
+    ]
+   },
+   "29141": {
+    "points": 22,
+    "matched": 22,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     440.0,
+     6
+    ]
+   },
+   "29238": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "33333": {
+    "points": 5,
+    "matched": 5,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": [
+     25.0,
+     4
+    ]
+   },
+   "33334": {
+    "points": 1,
+    "matched": 0,
+    "extra": 0,
+    "max_mm": null,
+    "max_mm_per_s": null,
+    "error": [
+     0.0,
+     3
+    ]
+   },
+   "33335": {
+    "points": 73,
+    "matched": 73,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   },
+   "88888": {
+    "points": 13,
+    "matched": 13,
+    "extra": 0,
+    "max_mm": 0.0,
+    "max_mm_per_s": 0.0,
+    "error": null
+   }
+  }
+ },
+ "fortran_a": {
+  "cases": 33,
+  "points": 666,
+  "missing": 0,
+  "position_mm_max": 0.0812,
+  "position_mm_median": 0.0
+ }
+}

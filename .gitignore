@@ -1,0 +1,9 @@
+build/
+data/
+.venv/
+__pycache__/
+web/node_modules/
+web/dist/
+api/orbit-api
+api/orbit-api.exe
+*.log
