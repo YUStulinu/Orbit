@@ -1,0 +1,158 @@
+{
+ "25544": {
+  "element_sets": 2769,
+  "median_gap_days": 0.2,
+  "ages": {
+   "1": {
+    "pairs": 2748,
+    "total_km": {
+     "median": 2.759,
+     "p10": 0.482,
+     "p90": 11.07
+    },
+    "radial_km_median": 0.062,
+    "along_km_median": 2.747,
+    "cross_km_median": 0.119
+   },
+   "3": {
+    "pairs": 2730,
+    "total_km": {
+     "median": 15.918,
+     "p10": 2.69,
+     "p90": 74.923
+    },
+    "radial_km_median": 0.126,
+    "along_km_median": 15.914,
+    "cross_km_median": 0.395
+   },
+   "7": {
+    "pairs": 2715,
+    "total_km": {
+     "median": 80.333,
+     "p10": 16.037,
+     "p90": 748.629
+    },
+    "radial_km_median": 0.558,
+    "along_km_median": 80.323,
+    "cross_km_median": 1.043
+   },
+   "14": {
+    "pairs": 2671,
+    "total_km": {
+     "median": 369.129,
+     "p10": 66.317,
+     "p90": 3736.623
+    },
+    "radial_km_median": 10.233,
+    "along_km_median": 368.976,
+    "cross_km_median": 2.216
+   }
+  },
+  "name": "ISS (~380 km)",
+  "years": "2003-2004"
+ },
+ "20580": {
+  "element_sets": 826,
+  "median_gap_days": 0.94,
+  "ages": {
+   "1": {
+    "pairs": 749,
+    "total_km": {
+     "median": 0.233,
+     "p10": 0.081,
+     "p90": 0.801
+    },
+    "radial_km_median": 0.022,
+    "along_km_median": 0.189,
+    "cross_km_median": 0.088
+   },
+   "3": {
+    "pairs": 748,
+    "total_km": {
+     "median": 0.689,
+     "p10": 0.329,
+     "p90": 1.901
+    },
+    "radial_km_median": 0.058,
+    "along_km_median": 0.554,
+    "cross_km_median": 0.29
+   },
+   "7": {
+    "pairs": 732,
+    "total_km": {
+     "median": 2.029,
+     "p10": 0.789,
+     "p90": 5.317
+    },
+    "radial_km_median": 0.117,
+    "along_km_median": 1.787,
+    "cross_km_median": 0.749
+   },
+   "14": {
+    "pairs": 708,
+    "total_km": {
+     "median": 5.437,
+     "p10": 1.858,
+     "p90": 16.222
+    },
+    "radial_km_median": 0.166,
+    "along_km_median": 5.21,
+    "cross_km_median": 1.514
+   }
+  },
+  "name": "Hubble (~590 km)",
+  "years": "1996-1997"
+ },
+ "25338": {
+  "element_sets": 540,
+  "median_gap_days": 0.7,
+  "ages": {
+   "1": {
+    "pairs": 531,
+    "total_km": {
+     "median": 0.234,
+     "p10": 0.067,
+     "p90": 0.719
+    },
+    "radial_km_median": 0.03,
+    "along_km_median": 0.224,
+    "cross_km_median": 0.032
+   },
+   "3": {
+    "pairs": 530,
+    "total_km": {
+     "median": 0.719,
+     "p10": 0.23,
+     "p90": 1.856
+    },
+    "radial_km_median": 0.092,
+    "along_km_median": 0.703,
+    "cross_km_median": 0.075
+   },
+   "7": {
+    "pairs": 522,
+    "total_km": {
+     "median": 2.336,
+     "p10": 0.61,
+     "p90": 5.036
+    },
+    "radial_km_median": 0.195,
+    "along_km_median": 2.319,
+    "cross_km_median": 0.16
+   },
+   "14": {
+    "pairs": 507,
+    "total_km": {
+     "median": 7.325,
+     "p10": 1.797,
+     "p90": 16.156
+    },
+    "radial_km_median": 0.353,
+    "along_km_median": 7.28,
+    "cross_km_median": 0.222
+   }
+  },
+  "name": "NOAA 15 (~810 km)",
+  "years": "1999-1999"
+ }
+}

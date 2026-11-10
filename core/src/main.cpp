@@ -7,11 +7,16 @@
 //   orbit passes TLEFILE --lat --lon [--alt-m] --start ISO --hours H [--min-el D] [--catnr N,...]
 //   orbit track TLEFILE --catnr N --start ISO --minutes M --step S     (geodetic ground track)
 //   orbit positions TLEFILE --start ISO                                (all satellites, ECEF + geodetic)
+//   orbit pairs TLEFILE PAIRSFILE        states of pairs of element sets at given times (TLE aging)
+//   orbit oem-passes OEMFILE --lat --lon --start ISO --hours H      passes from a NASA OEM ephemeris
+//   orbit oem-ecef OEMFILE --start ISO --minutes M --step S         earth-fixed positions from an OEM
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <algorithm>
 #include <map>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <string>
@@ -213,11 +218,25 @@ int cmd_positions(int argc, char** argv) {
     return 0;
 }
 
-int cmd_passes(int argc, char** argv) {
+Observer observer_args(int argc, char** argv) {
     Observer obs;
     obs.lat = std::stod(arg(argc, argv, "--lat")) * M_PI / 180;
     obs.lon = std::stod(arg(argc, argv, "--lon")) * M_PI / 180;
     obs.alt = std::stod(arg(argc, argv, "--alt-m", "0")) / 1000.0;
+    return obs;
+}
+
+void print_pass(bool first, int catnr, const std::string& name, const Pass& p) {
+    std::printf("%s{\"catnr\":%d,\"name\":\"%s\",\"rise\":\"%s\",\"culminate\":\"%s\",\"set\":\"%s\",\"rise_jd\":%.8f,\"culminate_jd\":%.8f,"
+                "\"set_jd\":%.8f,\"max_el\":%.3f,\"rise_az\":%.1f,\"set_az\":%.1f,\"visible\":%s,\"path\":[",
+                first ? "" : ",", catnr, name.c_str(), iso(p.rise).c_str(), iso(p.culminate).c_str(), iso(p.set).c_str(), p.rise, p.culminate, p.set,
+                p.max_el * 180 / M_PI, p.rise_az * 180 / M_PI, p.set_az * 180 / M_PI, p.visible ? "true" : "false");
+    for (size_t k = 0; k < p.path.size(); ++k) std::printf("%s[%.1f,%.2f]", k ? "," : "", p.path[k].az * 180 / M_PI, p.path[k].el * 180 / M_PI);
+    std::printf("]}");
+}
+
+int cmd_passes(int argc, char** argv) {
+    Observer obs = observer_args(argc, argv);
     double jd0 = parse_time(arg(argc, argv, "--start"));
     double hours = std::stod(arg(argc, argv, "--hours", "24"));
     double min_el = std::stod(arg(argc, argv, "--min-el", "10")) * M_PI / 180;
@@ -227,13 +246,7 @@ int cmd_passes(int argc, char** argv) {
         Sgp4 s(e.tle);
         if (s.error()) continue;
         for (const Pass& p : find_passes(s, obs, jd0, jd0 + hours / 24.0, min_el)) {
-            std::printf("%s{\"catnr\":%d,\"name\":\"%s\",\"rise\":\"%s\",\"culminate\":\"%s\",\"set\":\"%s\",\"max_el\":%.2f,"
-                        "\"rise_az\":%.1f,\"set_az\":%.1f,\"visible\":%s,\"path\":[",
-                        first ? "" : ",", e.tle.satnum, e.tle.name.c_str(), iso(p.rise).c_str(), iso(p.culminate).c_str(), iso(p.set).c_str(),
-                        p.max_el * 180 / M_PI, p.rise_az * 180 / M_PI, p.set_az * 180 / M_PI, p.visible ? "true" : "false");
-            for (size_t k = 0; k < p.path.size(); ++k)
-                std::printf("%s[%.1f,%.2f]", k ? "," : "", p.path[k].az * 180 / M_PI, p.path[k].el * 180 / M_PI);
-            std::printf("]}");
+            print_pass(first, e.tle.satnum, e.tle.name, p);
             first = false;
         }
     }
@@ -241,11 +254,69 @@ int cmd_passes(int argc, char** argv) {
     return 0;
 }
 
+// Passes computed from a CCSDS OEM ephemeris instead of element sets.
+int cmd_oem_passes(int argc, char** argv) {
+    OemEphemeris oem(argv[2]);
+    Observer obs = observer_args(argc, argv);
+    double jd0 = std::max(oem.start(), parse_time(arg(argc, argv, "--start")));
+    double jd1 = std::min(oem.stop(), jd0 + std::stod(arg(argc, argv, "--hours", "24")) / 24.0);
+    double min_el = std::stod(arg(argc, argv, "--min-el", "10")) * M_PI / 180;
+    Ephemeris eph = [&oem](double jd, Vec3& r) { return oem.ecef(jd, r); };
+    std::printf("[");
+    bool first = true;
+    for (const Pass& p : find_passes(eph, obs, jd0, jd1, min_el, 20.0)) {
+        print_pass(first, 0, "OEM", p);
+        first = false;
+    }
+    std::printf("]\n");
+    return 0;
+}
+
+// Earth-fixed positions from an OEM file: "jd x y z".
+int cmd_oem_ecef(int argc, char** argv) {
+    OemEphemeris oem(argv[2]);
+    double jd0 = parse_time(arg(argc, argv, "--start"));
+    double minutes = std::stod(arg(argc, argv, "--minutes", "0"));
+    double step = std::stod(arg(argc, argv, "--step", "1"));
+    for (double m = 0; m <= minutes + 1e-9; m += step) {
+        double jd = jd0 + m / 1440.0;
+        Vec3 r;
+        if (oem.ecef(jd, r)) std::printf("%.9f %.6f %.6f %.6f\n", jd, r.x, r.y, r.z);
+    }
+    return 0;
+}
+
+// For each line "i j jd" of PAIRSFILE: the TEME states of element sets i and j (0-based, in file
+// order) at jd: "i j x y z vx vy vz x y z vx vy vz", or "i j error".
+int cmd_pairs(int argc, char** argv) {
+    if (argc < 4) throw std::runtime_error("usage: orbit pairs TLEFILE PAIRSFILE");
+    auto all = read_tles(argv[2], false);
+    std::vector<std::unique_ptr<Sgp4>> props(all.size());
+    std::ifstream in(argv[3]);
+    long i, j;
+    double jd;
+    while (in >> i >> j >> jd) {
+        State a, b;
+        bool ok = true;
+        for (long k : {i, j}) {
+            if (!props[k]) props[k] = std::make_unique<Sgp4>(all[k].tle);
+        }
+        ok = props[i]->propagate((jd - all[i].tle.jd_epoch) * 1440.0, a) && props[j]->propagate((jd - all[j].tle.jd_epoch) * 1440.0, b);
+        if (!ok) {
+            std::printf("%ld %ld error\n", i, j);
+            continue;
+        }
+        std::printf("%ld %ld %.6f %.6f %.6f %.9f %.9f %.9f %.6f %.6f %.6f %.9f %.9f %.9f\n", i, j, a.r[0], a.r[1], a.r[2], a.v[0], a.v[1], a.v[2], b.r[0],
+                    b.r[1], b.r[2], b.v[0], b.v[1], b.v[2]);
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: orbit verify|propagate|track|positions|passes FILE [options]\n");
+        std::fprintf(stderr, "usage: orbit verify|propagate|track|positions|passes|pairs|oem-passes|oem-ecef FILE [options]\n");
         return 2;
     }
     try {
@@ -255,6 +326,9 @@ int main(int argc, char** argv) {
         if (cmd == "track") return cmd_track(argc, argv);
         if (cmd == "positions") return cmd_positions(argc, argv);
         if (cmd == "passes") return cmd_passes(argc, argv);
+        if (cmd == "oem-passes") return cmd_oem_passes(argc, argv);
+        if (cmd == "oem-ecef") return cmd_oem_ecef(argc, argv);
+        if (cmd == "pairs") return cmd_pairs(argc, argv);
     } catch (const std::exception& ex) {
         std::fprintf(stderr, "error: %s\n", ex.what());
         return 1;
