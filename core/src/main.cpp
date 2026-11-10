@@ -116,6 +116,17 @@ double parse_time(const std::string& iso) {
     return julian_date(y, mo, d, h, mi, s);
 }
 
+// A name as a JSON string body: quotes, backslashes and control characters escaped.
+std::string json_escape(const std::string& s) {
+    std::string out;
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\') out += '\\', out += char(c);
+        else if (c < 0x20) out += ' ';
+        else out += char(c);
+    }
+    return out;
+}
+
 std::string iso(double jd) {
     double day = jd + 0.5;
     long z = static_cast<long>(std::floor(day));
@@ -180,7 +191,7 @@ int cmd_track(int argc, char** argv) {
     bool first_sat = true;
     for (auto& e : selected(argc, argv)) {
         Sgp4 s(e.tle);
-        std::printf("%s{\"catnr\":%d,\"name\":\"%s\",\"points\":[", first_sat ? "" : ",", e.tle.satnum, e.tle.name.c_str());
+        std::printf("%s{\"catnr\":%d,\"name\":\"%s\",\"points\":[", first_sat ? "" : ",", e.tle.satnum, json_escape(e.tle.name).c_str());
         first_sat = false;
         bool first = true;
         for (double m = 0; m <= minutes + 1e-9; m += step) {
@@ -211,7 +222,7 @@ int cmd_positions(int argc, char** argv) {
         teme_to_ecef(r, v, jd, re, ve);
         Geodetic g = ecef_to_geodetic(re);
         std::printf("%s{\"catnr\":%d,\"name\":\"%s\",\"ecef\":[%.3f,%.3f,%.3f],\"vel\":[%.5f,%.5f,%.5f],\"lat\":%.4f,\"lon\":%.4f,\"alt\":%.2f}",
-                    first ? "" : ",", e.tle.satnum, e.tle.name.c_str(), re.x, re.y, re.z, ve.x, ve.y, ve.z, g.lat * 180 / M_PI, g.lon * 180 / M_PI, g.alt);
+                    first ? "" : ",", e.tle.satnum, json_escape(e.tle.name).c_str(), re.x, re.y, re.z, ve.x, ve.y, ve.z, g.lat * 180 / M_PI, g.lon * 180 / M_PI, g.alt);
         first = false;
     }
     std::printf("]\n");
@@ -229,7 +240,7 @@ Observer observer_args(int argc, char** argv) {
 void print_pass(bool first, int catnr, const std::string& name, const Pass& p) {
     std::printf("%s{\"catnr\":%d,\"name\":\"%s\",\"rise\":\"%s\",\"culminate\":\"%s\",\"set\":\"%s\",\"rise_jd\":%.8f,\"culminate_jd\":%.8f,"
                 "\"set_jd\":%.8f,\"max_el\":%.3f,\"rise_az\":%.1f,\"set_az\":%.1f,\"visible\":%s,\"path\":[",
-                first ? "" : ",", catnr, name.c_str(), iso(p.rise).c_str(), iso(p.culminate).c_str(), iso(p.set).c_str(), p.rise, p.culminate, p.set,
+                first ? "" : ",", catnr, json_escape(name).c_str(), iso(p.rise).c_str(), iso(p.culminate).c_str(), iso(p.set).c_str(), p.rise, p.culminate, p.set,
                 p.max_el * 180 / M_PI, p.rise_az * 180 / M_PI, p.set_az * 180 / M_PI, p.visible ? "true" : "false");
     for (size_t k = 0; k < p.path.size(); ++k) std::printf("%s[%.1f,%.2f]", k ? "," : "", p.path[k].az * 180 / M_PI, p.path[k].el * 180 / M_PI);
     std::printf("]}");

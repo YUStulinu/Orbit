@@ -1,6 +1,6 @@
 """Downloads the data (all public, no account needed).
 
-    python -m orbit_eval.fetch
+    python -m orbit_eval.fetch [--vallado-only]
 
 - data/vallado/: the test cases and reference ephemerides of "Revisiting Spacetrack Report #3"
   (SGP4-VER.TLE, the reference C++ .e files, the FORTRAN tforverf.out), taken from the paper's
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import os
+import sys
 import time
 import urllib.request
 import zipfile
@@ -25,6 +26,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
 UA = {"User-Agent": "orbit-project-fetch"}
+# Natural Earth 1:110m coastlines (public domain), simplified into web/public/coastline.json for the globe.
+COAST = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_coastline.geojson"
 
 VALLADO_ZIP = "https://celestrak.org/publications/AIAA/2006-6753/AIAA-2006-6753.zip"
 CELESTRAK = "https://celestrak.org/NORAD/elements/gp.php?GROUP={}&FORMAT=tle"
@@ -57,6 +60,8 @@ def main():
             if keep:
                 (DATA / "vallado" / os.path.basename(n)).write_bytes(z.read(n))
         print("vallado: test cases and reference ephemerides")
+    if "--vallado-only" in sys.argv:  # what CI needs
+        return
     (DATA / "tle").mkdir(exist_ok=True)
     for g in GROUPS:
         p = DATA / "tle" / f"{g}.txt"
@@ -74,6 +79,18 @@ def main():
     if not p.exists():
         p.write_bytes(get(NASA_OEM))
     print("nasa: ISS ephemeris", p.stat().st_size // 1024, "KB")
+    coast = ROOT / "web" / "public" / "coastline.json"
+    if not coast.exists():
+        import json
+
+        lines = []
+        for f in json.loads(get(COAST))["features"]:
+            g = f["geometry"]
+            for part in g["coordinates"] if g["type"] == "MultiLineString" else [g["coordinates"]]:
+                lines.append([[round(x, 2), round(y, 2)] for x, y in part])
+        coast.parent.mkdir(parents=True, exist_ok=True)
+        coast.write_text(json.dumps(lines, separators=(",", ":")))
+    print("coastline:", coast.stat().st_size // 1024, "KB")
 
 
 if __name__ == "__main__":

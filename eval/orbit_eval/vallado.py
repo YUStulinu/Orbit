@@ -1,7 +1,7 @@
 """Compares `orbit verify` with the reference ephemerides published with "Revisiting Spacetrack
 Report #3" (one .e file per test case, produced by the reference C++ implementation).
 
-    python -m orbit_eval.vallado
+    python -m orbit_eval.vallado [--check]
 
 Matches every reference point (time in seconds since epoch) with the computed one and reports
 position and velocity differences; also checks that the computed run stops where the reference
@@ -142,6 +142,11 @@ def main():
             print(f"   {sat:5d}: max {d['max_mm']} mm over {d['matched']}/{d['points']} points, extra {d['extra']}, error {d['error']}")
     (ROOT / "results").mkdir(exist_ok=True)
     (ROOT / "results" / "vallado.json").write_text(json.dumps(res, indent=1))
+    if "--check" in sys.argv:  # CI: every reference point reproduced to within a millimetre
+        ok = res["a"]["missing"] == 0 and res["a"]["position_mm"]["max"] < 1.0
+        ok = ok and res["fortran_a"]["missing"] == 0 and res["fortran_a"]["position_mm_max"] < 1.0
+        print("check:", "passed" if ok else "FAILED")
+        sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":

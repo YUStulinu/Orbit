@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Orbit</title>
+  </head>
+  <body>
+    <div id="app">
+      <main id="globe">
+        <div id="clock"></div>
+        <div id="status"></div>
+      </main>
+      <aside id="side">
+        <h1>Orbit</h1>
+        <div class="groups" id="groups"></div>
+        <input id="search" type="search" placeholder="Search satellites by name or number" autocomplete="off" />
+        <ul id="list"></ul>
+        <section id="info" hidden></section>
+        <section>
+          <h2>Your location</h2>
+          <div class="loc">
+            <label>Lat <input id="lat" type="number" step="0.01" min="-90" max="90" /></label>
+            <label>Lon <input id="lon" type="number" step="0.01" min="-180" max="180" /></label>
+            <button id="here" type="button" title="Use the browser's location">Locate</button>
+          </div>
+        </section>
+        <section>
+          <h2>Sky now <span class="muted" id="skynote"></span></h2>
+          <canvas id="sky" width="320" height="320"></canvas>
+        </section>
+        <section>
+          <h2>Passes, next 24 h <span class="muted">(elevation &ge; 10&deg;)</span></h2>
+          <div id="passes"></div>
+        </section>
+      </aside>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
