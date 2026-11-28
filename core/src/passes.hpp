@@ -18,6 +18,11 @@ struct Pass {
     double rise = 0, culminate = 0, set = 0;  // Julian dates (UTC): crossing 0 deg elevation, maximum, crossing back
     double max_el = 0, rise_az = 0, set_az = 0;
     bool visible = false;  // sunlit while the observer's sky is dark (sun below -6 deg) at some point
+    // The visible part (when `visible`), from the path samples (about 10 s apart): when the satellite
+    // can first and last be seen, where, and its highest elevation in between.
+    double vis_start = 0, vis_end = 0;
+    LookAngles vis_start_at{}, vis_end_at{};
+    double vis_max_el = 0;
     std::vector<LookAngles> path;
 };
 

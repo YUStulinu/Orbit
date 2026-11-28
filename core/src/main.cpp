@@ -243,7 +243,13 @@ void print_pass(bool first, int catnr, const std::string& name, const Pass& p) {
                 first ? "" : ",", catnr, json_escape(name).c_str(), iso(p.rise).c_str(), iso(p.culminate).c_str(), iso(p.set).c_str(), p.rise, p.culminate, p.set,
                 p.max_el * 180 / M_PI, p.rise_az * 180 / M_PI, p.set_az * 180 / M_PI, p.visible ? "true" : "false");
     for (size_t k = 0; k < p.path.size(); ++k) std::printf("%s[%.1f,%.2f]", k ? "," : "", p.path[k].az * 180 / M_PI, p.path[k].el * 180 / M_PI);
-    std::printf("]}");
+    std::printf("]");
+    if (p.visible)
+        std::printf(",\"visible_from\":\"%s\",\"visible_from_az\":%.1f,\"visible_from_el\":%.2f,\"visible_to\":\"%s\",\"visible_to_az\":%.1f,"
+                    "\"visible_to_el\":%.2f,\"visible_max_el\":%.2f",
+                    iso(p.vis_start).c_str(), p.vis_start_at.az * 180 / M_PI, p.vis_start_at.el * 180 / M_PI, iso(p.vis_end).c_str(),
+                    p.vis_end_at.az * 180 / M_PI, p.vis_end_at.el * 180 / M_PI, p.vis_max_el * 180 / M_PI);
+    std::printf("}");
 }
 
 int cmd_passes(int argc, char** argv) {

@@ -1,0 +1,90 @@
+name: Release
+
+# Push a tag like v0.1.0: the propagator (orbit) and the sky command are built for Linux, Windows
+# and macOS. Before anything is published, each archive is unpacked outside the repository and
+# asked when the ISS passes over Bucharest, from the element set in samples/ (no network): the
+# answer must match the one checked by hand.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux-x64, exe: "" }
+          - { os: windows-latest, target: windows-x64, exe: ".exe" }
+          - { os: macos-latest, target: macos-arm64, exe: "" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: orbit-${{ github.ref_name }}-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: api/go.mod
+      - name: Propagator (static C++ runtime, so nothing else needs installing)
+        run: |
+          flags=()
+          if [ "$RUNNER_OS" = Linux ]; then flags+=("-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc"); fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "${flags[@]}"
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
+      - name: The sky command
+        working-directory: api
+        env:
+          CGO_ENABLED: "0"
+        run: go test ./... && go build -trimpath -ldflags="-s -w" -o "../pkg/$NAME/bin/" ./cmd/sky
+      - name: Package
+        run: |
+          d="pkg/$NAME"
+          bin=build/orbit${{ matrix.exe }}
+          [ -f build/Release/orbit${{ matrix.exe }} ] && bin=build/Release/orbit${{ matrix.exe }}
+          cp "$bin" "$d/bin/"
+          mkdir -p "$d/data/tle"
+          cp -r samples LICENSE README.md "$d/"
+      - name: Check the archive from outside the repository, as an AI agent uses it
+        run: |
+          cp -r "pkg/$NAME" "$RUNNER_TEMP/$NAME" && cd "$RUNNER_TEMP/$NAME"
+          s=bin/sky${{ matrix.exe }}
+          q() { python -c "import json,sys; d=json.load(sys.stdin); sys.stdout.write(str($1))"; }
+          # A fresh copy in the cache is used as it is: no download.
+          cp samples/iss-2026-11-10.txt data/tle/catnr-25544.txt
+          $s passes --lat 44.43 --lon 26.10 --catnr 25544 --start 2026-11-10T04:00:00Z --hours 72 --tz Europe/Bucharest > p.json
+          [ "$(q 'd["summary"]["passes"]' < p.json)" = 17 ]
+          [ "$(q 'd["summary"]["worth_looking"]' < p.json)" = 4 ]
+          [ "$(q '[p["seen_from"]["local"] for p in d["passes"] if p["worth_looking"]][0]' < p.json)" = "2026-11-10 18:43:44 EET" ]
+          [ "$(q 'round(d["alt_km"])' < <($s where --catnr 25544 --time 2026-11-10T04:12:00Z))" = 415 ]
+          echo "passes and position as expected"
+      - name: Pack
+        run: |
+          cd pkg
+          if [ "$RUNNER_OS" = Windows ]; then 7z a -bd "../$NAME.zip" "$NAME" >/dev/null; else tar -czf "../$NAME.tar.gz" "$NAME"; fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.NAME }}
+          path: orbit-*.*z*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: out/*

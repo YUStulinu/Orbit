@@ -85,6 +85,40 @@ Measured with `orbit` on one core, including process start-up (about 0.1 s on Wi
 - positions of all 10,621 Starlink satellites: 0.26 s (1.6 MB of JSON);
 - 24 hours of passes over one place for the 73 weather satellites (197 passes): 0.22 s.
 
+## From an AI agent: when to see a satellite
+
+An AI agent (Claude Code, Codex, Cursor and others) can tell you what the ISS is, but not when it
+crosses your sky tonight: that takes current element sets and an SGP4 propagator. `sky` gives it
+both and answers in JSON.
+
+```bash
+bin/sky find hubble                                   # catalog numbers by name, with element-set ages
+bin/sky passes --lat 44.43 --lon 26.10 --catnr 25544 --tz Europe/Bucharest --visible-only
+bin/sky passes --lat 51.5 --lon -0.13 --group visual --hours 12 --tz Europe/London --visible-only
+bin/sky where --catnr 25544                           # where it is now
+```
+
+What `sky passes` adds to `orbit passes`:
+- **Current element sets.** It downloads them from CelesTrak by catalog number, name or group,
+  and keeps them for two hours, as CelesTrak asks.
+- **Local times and directions.** Rise, highest point and set come with local times and compass
+  directions (NW, SSE).
+- **When you can actually see it.** `seen_from` and `seen_to` are when the satellite enters and
+  leaves view, where, and how high it gets in between.
+- **Whether it is worth going outside.** `worth_looking` is true only when the satellite is in
+  sunlight against a dark sky while it is at least 10° up (or `--min-el`).
+- **Accuracy.** Each element set's age comes with what it means for the times, from section 2:
+  about a second for a week-old set, several seconds at two weeks.
+
+The pass finder records the visible part from its path samples, about 10 s apart. The ISS over
+Bucharest on 10 November 2026 shows why this matters: the 20:19 pass climbs to 56°, and it is
+"visible" too, but only for a few seconds at 0.6° above the horizon, before the satellite enters
+the earth's shadow. `sky` reports it as not worth looking.
+
+The [releases](https://github.com/YUStulinu/Orbit/releases) hold `orbit` and `sky` for Linux,
+Windows and macOS: nothing to build or install. The skill that teaches an agent to use them is on
+[Agensi](https://agensi.io/skills/satellite-pass-predictor-see-the-iss-tonight).
+
 ## Running it
 
 Requirements: CMake and a C++17 compiler, Go 1.22+, Python 3.11+ (numpy, matplotlib, pytest), and Node 20+.
@@ -125,6 +159,7 @@ orbit propagate FILE --catnr N --start ISO --minutes M --step S [--frame teme|ec
 orbit positions FILE --start ISO                JSON: earth-fixed state and lat/lon/alt of every satellite
 orbit track FILE --catnr N --start ISO --minutes M --step S
 orbit passes FILE --lat D --lon D [--alt-m M] --start ISO --hours H --min-el D [--catnr N,M]
+                                                (visible passes also give visible_from/visible_to and visible_max_el)
 orbit oem-passes OEMFILE ... / orbit oem-ecef OEMFILE ...   the same from a CCSDS OEM ephemeris
 orbit pairs FILE PAIRS                          TEME states of two element sets at one time (for aging)
 ```
@@ -193,12 +228,16 @@ cd web && npm test
 ```
 
 What each suite covers:
-- **C++**: TLE parsing, the reference states of case 5 at 0 and 4320 minutes, a deep-space case, the geodetic round trip, look angles, the sun at the equinox, the shadow, and pass ordering.
+- **C++**: TLE parsing, the reference states of case 5 at 0 and 4320 minutes, a deep-space case, the geodetic round trip, look angles, the sun at the equinox, the shadow, pass ordering, and the visible part of the ISS's passes over Bucharest (inside the pass; some passes lit only near the horizon).
+- **Go (`sky`)**: compass directions, TLE epochs, the cache (reuse, an old copy kept when CelesTrak is unreachable, "No GP data found"), and which passes are worth looking at.
 - **Go**: the two-hour cache, keeping the old file when a download fails, every endpoint against the real binary, and parameter validation. There is no network access; the fetcher is faked.
 - **Python**: epoch decoding, the radial/along/cross split, the reference reader, and the full millimetre check when the data is present.
 - **Web**: GMST against Vallado's example, look angles, the sun's position at the equinox, the solstice and noon, the sky projection, and extrapolation.
 
-CI builds and tests everything on Ubuntu and Windows. It downloads the reference vectors from CelesTrak and fails if any point differs by 1 mm or more.
+CI builds and tests everything on Ubuntu and Windows. The release
+([.github/workflows/release.yml](.github/workflows/release.yml)) builds `orbit` and `sky` for
+Linux, Windows and macOS. It then asks each unpacked archive, outside the repository, when the ISS
+passes over Bucharest, using the element set in [samples/](samples/), and checks the answer. It downloads the reference vectors from CelesTrak and fails if any point differs by 1 mm or more.
 
 ## Data
 

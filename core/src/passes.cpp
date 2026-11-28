@@ -120,10 +120,15 @@ std::vector<Pass> find_passes(const Ephemeris& eph, const Observer& o, double jd
                 if (!eph(jd, r)) break;
                 LookAngles a = look_angles(og, r);
                 p.path.push_back(a);
-                if (!p.visible && a.el > 0) {
+                if (a.el > 0) {
                     Vec3 sun_e, sv;
                     teme_to_ecef(sun_position(jd), Vec3{}, jd, sun_e, sv);
-                    if (sunlit(r, sun_e) && look_angles(og, sun_e).el < -6.0 * M_PI / 180.0) p.visible = true;
+                    if (sunlit(r, sun_e) && look_angles(og, sun_e).el < -6.0 * M_PI / 180.0) {
+                        if (!p.visible) p.vis_start = jd, p.vis_start_at = a;
+                        p.visible = true;
+                        p.vis_end = jd, p.vis_end_at = a;
+                        p.vis_max_el = std::max(p.vis_max_el, a.el);
+                    }
                 }
             }
             out.push_back(p);

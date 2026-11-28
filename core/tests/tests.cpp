@@ -68,7 +68,29 @@ int main() {
         LookAngles a;
         elevation_at(s, o, p.rise, a);
         CHECK(std::fabs(a.el) < 1e-3, "rise elevation %g", a.el);
+        if (p.visible)
+            CHECK(p.rise <= p.vis_start && p.vis_start <= p.vis_end && p.vis_end <= p.set && p.vis_max_el <= p.max_el + 1e-9 &&
+                      p.vis_start_at.el > 0 && p.vis_end_at.el > 0,
+                  "visible part inside the pass");
     }
+
+    // The ISS over Bucharest on 10-12 November 2026: the evening passes are visible, the night ones
+    // are in the earth's shadow, and some "visible" passes are seen only for seconds near the horizon.
+    Tle iss = parse_tle("1 25544U 98067A   26314.17503267  .00009346  00000+0  17575-3 0  9996",
+                        "2 25544  51.6322 297.6644 0007292   8.9462 351.1656 15.49289712594382", "ISS (ZARYA)");
+    Sgp4 si(iss);
+    Observer buc{44.43 * M_PI / 180, 26.10 * M_PI / 180, 0.08};
+    double jd = julian_date(2026, 11, 10, 4, 0, 0);
+    int visible = 0, low = 0, n = 0;
+    for (const Pass& p : find_passes(si, buc, jd, jd + 3, 10 * M_PI / 180)) {
+        ++n;
+        if (!p.visible) continue;
+        ++visible;
+        CHECK(p.rise <= p.vis_start && p.vis_start <= p.vis_end && p.vis_end <= p.set && p.vis_max_el <= p.max_el + 1e-9,
+              "visible part inside the pass");
+        low += p.vis_max_el < 5 * M_PI / 180;
+    }
+    CHECK(visible > 0 && visible < n && low > 0, "visible %d of %d, %d only near the horizon", visible, n, low);
     if (failures) {
         std::fprintf(stderr, "%d failures\n", failures);
         return 1;

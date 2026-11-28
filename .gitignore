@@ -7,3 +7,4 @@ web/dist/
 api/orbit-api
 api/orbit-api.exe
 *.log
+/dist/
