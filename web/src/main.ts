@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { ecefToScene, extrapolate, latLonToScene, lookAngles, skyXY, speed, sunDirectionEcef, type Vec3 } from "./geo";
-import type { Observer, Pass, Position, Track } from "./types";
+import { worthLooking, type Observer, type Pass, type Position, type Track } from "./types";
 import "./style.css";
 
 const GROUPS = ["stations", "weather", "starlink"] as const;
@@ -298,7 +298,7 @@ function renderInfo() {
     <dt>Below</dt><dd>${s.lat.toFixed(2)}&deg;, ${s.lon.toFixed(2)}&deg;</dd>
     <dt>Speed</dt><dd>${speed(s.vel).toFixed(2)} km/s (earth-fixed)</dd>
     <dt>From you</dt><dd>az ${look.az.toFixed(1)}&deg;, el ${look.el.toFixed(1)}&deg;, ${look.range.toFixed(0)} km</dd>
-    <dt>Next pass</dt><dd>${g ? `${localTime(g.rise)}, max ${g.max_el.toFixed(0)}&deg;${g.visible ? " (visible)" : ""}` : "none in 24 h"}</dd>
+    <dt>Next pass</dt><dd>${g ? `${localTime(g.rise)}, max ${g.max_el.toFixed(0)}&deg;${worthLooking(g) ? " (visible)" : ""}` : "none in 24 h"}</dd>
   </dl>`;
   (box.querySelector("h3") as HTMLElement).textContent = s.name;
 }
@@ -322,7 +322,7 @@ function renderPasses() {
     const tr = document.createElement("tr");
     tr.className = "pass" + (p === state.pass ? " on" : "");
     const dur = (p.set_jd - p.rise_jd) * 1440;
-    tr.innerHTML = `<td></td><td>${localTime(p.rise)}</td><td>${p.max_el.toFixed(0)}&deg;</td><td>${dur.toFixed(1)}</td><td class="vis" title="sunlit satellite in a dark sky">${p.visible ? "visible" : ""}</td>`;
+    tr.innerHTML = `<td></td><td>${localTime(p.rise)}</td><td>${p.max_el.toFixed(0)}&deg;</td><td>${dur.toFixed(1)}</td><td class="vis" title="sunlit against a dark sky, at least 10&deg; up">${worthLooking(p) ? "visible" : ""}</td>`;
     (tr.firstChild as HTMLElement).textContent = p.name;
     tr.onclick = () => {
       state.pass = state.pass === p ? null : p;
@@ -374,7 +374,7 @@ function drawSky() {
   // The chosen pass (or the selected satellite's next one).
   const pass = state.pass ?? state.passes.find((p) => p.catnr === state.selected);
   if (pass) {
-    g.strokeStyle = pass.visible ? "#ffcc4d" : "#c08a3e";
+    g.strokeStyle = worthLooking(pass) ? "#ffcc4d" : "#c08a3e";
     g.lineWidth = 2;
     g.beginPath();
     pass.path.forEach(([az, el], i) => {

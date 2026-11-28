@@ -27,9 +27,14 @@ export interface Pass {
   max_el: number;
   rise_az: number;
   set_az: number;
-  visible: boolean;
+  visible: boolean; // sunlit against a dark sky at some point, however low
+  visible_max_el?: number; // the highest elevation while visible (degrees)
   path: [number, number][]; // azimuth, elevation (degrees)
 }
+
+// Worth looking: sunlit against a dark sky while at least 10 degrees up (a pass can be "visible"
+// for seconds near the horizon only).
+export const worthLooking = (p: Pass) => p.visible && (p.visible_max_el ?? 0) >= 10;
 
 export interface Observer {
   lat: number;
