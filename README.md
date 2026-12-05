@@ -1,5 +1,7 @@
 # Orbit
 
+> **Use it from your AI agent.** The [Satellite Pass Predictor: See the ISS Tonight](https://agensi.io/skills/satellite-pass-predictor-see-the-iss-tonight) skill on Agensi teaches Claude Code, Codex, Cursor and other agents to run it for you. It is free, and also in [skill/](skill) here: copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/satellite-pass-predictor-see-the-iss-tonight`).
+
 Satellite tracking and pass prediction, built around an SGP4/SDP4 propagator written from scratch.
 
 - **C++ (`core/`)**: SGP4/SDP4 (near-earth and deep-space, including the 12- and 24-hour resonances and the Lyddane fix), the TEME → ECEF → geodetic → azimuth/elevation chain, the sun and the earth's shadow, a pass finder, and a reader for NASA's CCSDS OEM ephemerides. One CLI, `orbit`, exposes all of it.
