@@ -1,15 +1,16 @@
 ---
 name: satellite-pass-predictor-see-the-iss-tonight
 description: Tell the user when and where to look to see the International Space Station, the Chinese space station, Hubble or any other satellite from their location - local times, compass directions, how high it climbs, and whether the pass is actually visible (sunlit against a dark sky) or just overhead in daylight or in the earth's shadow. Uses current orbital data from CelesTrak and an SGP4 propagator verified against the official test vectors. Use when the user asks when the ISS passes, what satellites they can see tonight, where a satellite is now, or to plan satellite spotting or photography.
-summary: Ask "when can I see the ISS from London?" and get the passes you can actually see - local times, where it appears and vanishes, how high it climbs - from current orbital data and a propagator verified to 0.1 mm.
-version: 0.2.0
-tags: [astronomy, satellites, iss, space-station, stargazing, sgp4, celestrak, sky]
-keywords: [ISS pass, see the ISS, satellite tracker, space station tonight, satellite passes, stargazing, Hubble, Tiangong, Starlink]
-use_cases:
-  - When can I see the ISS from London this week?
-  - What satellites can I see tonight from Bucharest?
-  - Where is the space station right now?
-  - Will the Chinese space station pass over me tomorrow evening?
+metadata:
+  summary: Ask "when can I see the ISS from London?" and get the passes you can actually see - local times, where it appears and vanishes, how high it climbs - from current orbital data and a propagator verified to 0.1 mm.
+  version: 0.2.1
+  tags: [astronomy, satellites, iss, space-station, stargazing, sgp4, celestrak, sky]
+  keywords: [ISS pass, see the ISS, satellite tracker, space station tonight, satellite passes, stargazing, Hubble, Tiangong, Starlink]
+  use_cases:
+    - When can I see the ISS from London this week?
+    - What satellites can I see tonight from Bucharest?
+    - Where is the space station right now?
+    - Will the Chinese space station pass over me tomorrow evening?
 ---
 
 # Satellite pass predictor
