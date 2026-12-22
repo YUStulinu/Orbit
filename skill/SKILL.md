@@ -30,9 +30,10 @@ skill, gives you both and answers in JSON:
 
 ## Before the first use
 
-Nothing to download: the checker ships with this skill, as `scripts/sky.py` in the skill's
-folder. It needs only Python 3.10 or newer, with no packages, and internet access to reach
-celestrak.org. Run it with the path to that file:
+The checker ships with this skill, as `scripts/sky.py` in the skill's folder. If that file is not
+there (some sites hand out only this page), the whole folder is free at
+https://github.com/YUStulinu/Orbit/tree/main/skill. It needs only Python 3.10 or newer, with no
+packages, and internet access to reach celestrak.org. Run it with the path to that file:
 
 ```
 python <skill folder>/scripts/sky.py find ISS
