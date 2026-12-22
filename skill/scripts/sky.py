@@ -5,7 +5,10 @@ Python's standard library (3.10+). A port of Orbit's `sky` command and its SGP4/
     python sky.py passes --lat D --lon D [--alt-m M] (--catnr N,M | --sat NAME | --group visual|stations|...)
                          [--hours 24] [--min-el 10] [--tz Europe/Bucharest | --utc-offset +02:00]
                          [--start 2026-12-01T18:00:00Z] [--visible-only]
+                         [--ics FILE [--alarm 10]] [--chart FILE] [--force]
+    python sky.py tonight --lat D --lon D [--tz ZONE | --utc-offset +02:00] [--top 5] [--group visual]
     python sky.py where --catnr N [--time 2026-12-01T18:00:00Z]
+    python sky.py demo --out DIR
 
 Element sets come from CelesTrak and are cached for two hours (ORBIT_DATA, or ~/.orbit-sky/tle).
 A pass is "worth looking" when the satellite is in sunlight against a dark sky (the sun at least
@@ -14,6 +17,11 @@ A pass is "worth looking" when the satellite is in sunlight against a dark sky (
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
+import html
+import http.client
+import io
 import json
 import math
 import os
@@ -68,12 +76,20 @@ def _implied(s, a, n):
     return -v if sign == "-" else v
 
 
+def catalog_number(s):
+    """A TLE's five-character number; Alpha-5 puts a letter (no I, no O) first for 100000 to 339999."""
+    s = s.strip() or "0"
+    if "A" <= s[0] <= "Z":
+        return ("ABCDEFGHJKLMNPQRSTUVWXYZ".index(s[0]) + 10) * 10000 + int(s[1:])
+    return int(s)
+
+
 class Tle:
     def __init__(self, l1, l2, name=""):
         if len(l1) < 64 or len(l2) < 63 or l1[0] != "1" or l2[0] != "2":
             raise ValueError("not a two-line element set")
         self.name = name
-        self.satnum = int(_field(l1, 2, 5))
+        self.satnum = catalog_number(l1[2:7])
         yy = int(_field(l1, 18, 2))
         self.epoch_year = 2000 + yy if yy < 57 else 1900 + yy
         self.epoch_days = _field(l1, 20, 12)
@@ -88,6 +104,36 @@ class Tle:
         self.mo = _field(l2, 43, 8) * DEG
         self.no_kozai = _field(l2, 52, 11) / xpdotp
         self.jd_epoch = julian_date(self.epoch_year, 1, 1) + self.epoch_days - 1.0
+
+    @classmethod
+    def from_omm(cls, row):
+        """The same fields from one CelesTrak CSV row (OMM names); ValueError when a value is missing or impossible."""
+        def num(key):
+            v = float(row.get(key) or "nan")
+            if not math.isfinite(v):
+                raise ValueError(f"no {key}")
+            return v
+
+        t = cls.__new__(cls)
+        t.name = "".join(c for c in row.get("OBJECT_NAME") or "" if c.isprintable()).strip()
+        t.satnum = int(row.get("NORAD_CAT_ID") or 0)
+        t.epoch = datetime.fromisoformat((row.get("EPOCH") or "").removesuffix("Z")).replace(tzinfo=timezone.utc)
+        t.epoch_year = t.epoch.year
+        t.epoch_days = (t.epoch - datetime(t.epoch_year, 1, 1, tzinfo=timezone.utc)) / timedelta(days=1) + 1.0
+        xpdotp = 1440.0 / TWO_PI
+        t.ndot = num("MEAN_MOTION_DOT") / (xpdotp * 1440.0)
+        t.nddot = num("MEAN_MOTION_DDOT") / (xpdotp * 1440.0 * 1440.0)
+        t.bstar = num("BSTAR")
+        t.inclo = num("INCLINATION") * DEG
+        t.nodeo = num("RA_OF_ASC_NODE") * DEG
+        t.ecco = num("ECCENTRICITY")
+        t.argpo = num("ARG_OF_PERICENTER") * DEG
+        t.mo = num("MEAN_ANOMALY") * DEG
+        t.no_kozai = num("MEAN_MOTION") / xpdotp
+        if t.satnum <= 0 or not 0 <= t.ecco < 1 or t.no_kozai <= 0:
+            raise ValueError("not an orbit")
+        t.jd_epoch = julian_date(t.epoch_year, 1, 1) + t.epoch_days - 1.0
+        return t
 
 
 class Sgp4:
@@ -724,6 +770,39 @@ def sun_position(jd):
     return (rkm * math.cos(lecl), rkm * math.cos(obl) * math.sin(lecl), rkm * math.sin(obl) * math.sin(lecl))
 
 
+def moon_position(jd):
+    """The moon in km, equator of date: the Astronomical Almanac's low-precision series, good to about 0.3 degrees."""
+    t = (jd - 2451545.0) / 36525.0
+    sin = lambda a, b: math.sin(math.fmod(a + b * t, 360.0) * DEG)
+    cos = lambda a, b: math.cos(math.fmod(a + b * t, 360.0) * DEG)
+    lon = (218.32 + 481267.881 * t + 6.29 * sin(135.0, 477198.87) - 1.27 * sin(259.3, -413335.36) + 0.66 * sin(235.7, 890534.22)
+           + 0.21 * sin(269.9, 954397.74) - 0.19 * sin(357.5, 35999.05) - 0.11 * sin(186.5, 966404.03)) * DEG
+    lat = (5.13 * sin(93.3, 483202.02) + 0.28 * sin(228.2, 960400.89) - 0.28 * sin(318.3, 6003.15) - 0.17 * sin(217.6, -407332.21)) * DEG
+    parallax = (0.9508 + 0.0518 * cos(135.0, 477198.87) + 0.0095 * cos(259.3, -413335.36) + 0.0078 * cos(235.7, 890534.22)
+                + 0.0028 * cos(269.9, 954397.74)) * DEG
+    obl = (23.439291 - 0.0130042 * t) * DEG
+    r = WGS_A / math.sin(parallax)
+    x, y, z = math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)
+    return (r * x, r * (math.cos(obl) * y - math.sin(obl) * z), r * (math.sin(obl) * y + math.cos(obl) * z))
+
+
+def phase_cos(at, a, b):
+    """The cosine of the angle at one point between two others."""
+    u, v = [x - y for x, y in zip(a, at)], [x - y for x, y in zip(b, at)]
+    return sum(x * y for x, y in zip(u, v)) / math.hypot(*u) / math.hypot(*v)
+
+
+def star_position(ra, dec, jd):
+    """A catalogue (J2000) star as a far point in the equator of date: IAU 1976 precession, angles in degrees."""
+    t = (jd - 2451545.0) / 36525.0
+    zeta, z, theta = [x * DEG / 3600.0 for x in ((2306.2181 + 0.30188 * t) * t, (2306.2181 + 1.09468 * t) * t, (2004.3109 - 0.42665 * t) * t)]
+    ra, dec = ra * DEG + zeta, dec * DEG
+    a = math.cos(dec) * math.sin(ra)
+    b = math.cos(theta) * math.cos(dec) * math.cos(ra) - math.sin(theta) * math.sin(dec)
+    c = math.sin(theta) * math.cos(dec) * math.cos(ra) + math.cos(theta) * math.sin(dec)
+    return tuple(1e13 * x for x in (b * math.cos(z) - a * math.sin(z), a * math.cos(z) + b * math.sin(z), c))
+
+
 def sunlit(r, sun):
     n = math.sqrt(sum(x * x for x in sun))
     u = [x / n for x in sun]
@@ -736,6 +815,17 @@ def sunlit(r, sun):
 def ecef_at(s: Sgp4, jd):
     st = s.propagate((jd - s.tle.jd_epoch) * 1440.0)
     return None if st is None else teme_to_ecef(st[0], jd)
+
+
+def night(obs, jd0):
+    """What is left of this night, or the next one, as two Julian dates (sun 6 degrees down); None without one in 24 hours."""
+    dark = lambda jd: look_angles(obs, teme_to_ecef(sun_position(jd), jd))[1] < -6.0 * DEG
+    step = 1.0 / 288.0
+    a = next((jd0 + k * step for k in range(289) if dark(jd0 + k * step)), None)
+    if a is None:
+        return None
+    b = next((a + k * step for k in range(1, 289) if not dark(a + k * step)), a + 1.0)
+    return max(jd0, a - step), b
 
 
 def find_passes(s: Sgp4, obs, jd0, jd1, min_el):
@@ -784,7 +874,7 @@ def find_passes(s: Sgp4, obs, jd0, jd1, min_el):
         t2 = t + step
         e2 = el(t2)
         if prev <= 0 and e2 > 0:
-            p = {"rise": crossing(t, t2), "set": 0.0, "visible": False, "vis_max_el": 0.0, "path": []}
+            p = {"rise": crossing(t, t2), "set": 0.0, "visible": False, "vis_max_el": 0.0, "path": [], "seen": []}
             u = t2
             while u - p["rise"] < 1.0:
                 u2 = u + step
@@ -818,6 +908,7 @@ def find_passes(s: Sgp4, obs, jd0, jd1, min_el):
                         p["visible"] = True
                         p["vis_end"], p["vis_end_at"] = jd, a
                         p["vis_max_el"] = max(p["vis_max_el"], a[1])
+                        p["seen"].append((jd, a, r, sun, k))
             out.append(p)
             continue
         t, prev = t2, e2
@@ -896,45 +987,71 @@ def elements(file, query):
     """The cached element sets for a query, refreshed when older than two hours; (path, warning)."""
     d = data_dir()
     path = os.path.join(d, file)
-    mtime = os.path.getmtime(path) if os.path.exists(path) else None
+    # version 0.2 cached TLEs as .txt: still good to read
+    have = max((p for p in (path, path[:-4] + ".txt") if os.path.exists(p)), key=os.path.getmtime, default=None)
+    mtime = os.path.getmtime(have) if have else None
     if mtime is not None and time.time() - mtime < MAX_AGE:
-        return path, ""
-    q = dict(query, FORMAT="tle")
+        return have, ""
+    q = dict(query, FORMAT="csv")  # the TLE format leaves out satellites numbered 100000 and up
     url = "https://celestrak.org/NORAD/elements/gp.php?" + urllib.parse.urlencode(q)
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "orbit-sky"})
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = resp.read(32 << 20).decode("utf-8", "replace")
         err = None
-    except (urllib.error.URLError, OSError) as e:
+        if data.lstrip().startswith("<") or data.startswith("OBJECT_NAME,") and not data.endswith("\n"):
+            err = "the answer was a web page or was cut short"  # a hotel's sign-in page, a broken line: keep the old copy
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         data, err = "", e
-    if err is None and "\n1 " in data:
-        os.makedirs(d, exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(data)
+    if err is None and data.startswith("OBJECT_NAME,") and "\n" in data.strip():
+        try:
+            os.makedirs(d, exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(data)
+        except OSError as e:
+            raise LookupError(f"cannot write the cache in {d} ({e.strerror or e}): set ORBIT_DATA to a folder that can be written to")
         return path, ""
     if err is None:
-        if os.path.exists(path):
-            os.remove(path)
+        if have:
+            os.remove(have)
         raise LookupError(f"CelesTrak has no element sets for {urllib.parse.urlencode(query)}")
     if mtime is not None:
         when = datetime.fromtimestamp(mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        return path, f"could not refresh {file} ({err}): using the copy from {when}"
+        return have, f"could not refresh {os.path.basename(have)} ({err}): using the copy from {when}"
     raise LookupError(f"could not download element sets: {err}")
 
 
-def read_sets(path):
-    out, name, l1 = [], "", None
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f.read().split("\n"):
+def read_sets(path, warnings=None):
+    """The satellites in a CelesTrak file, CSV or TLE; sets that cannot be read are counted in a warning."""
+    out, name, l1, bad = [], "", None, 0
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        text = f.read()
+    if text.startswith("OBJECT_NAME,"):
+        try:
+            for row in csv.DictReader(io.StringIO(text)):
+                try:
+                    t = Tle.from_omm(row)
+                except ValueError:
+                    bad += 1
+                    continue
+                out.append({"catnr": t.satnum, "name": t.name, "epoch": t.epoch, "tle": t})
+        except csv.Error:
+            bad += 1
+    else:
+        for line in text.split("\n"):
             line = line.rstrip(" \r")
             if line.startswith("1 ") and len(line) >= 64:
                 l1 = line
             elif line.startswith("2 ") and l1:
-                out.append({"catnr": int(l1[2:7].strip() or 0), "name": name, "l1": l1, "l2": line, "epoch": tle_epoch(l1)})
+                try:
+                    out.append({"catnr": catalog_number(l1[2:7]), "name": name, "epoch": tle_epoch(l1), "tle": Tle(l1, line, name)})
+                except ValueError:
+                    bad += 1
                 l1 = None
             elif line:
                 name = line.strip()
+    if bad and warnings is not None:
+        warnings.append(f"{bad} element sets in {os.path.basename(path)} could not be read and are left out")
     return out
 
 
@@ -955,7 +1072,7 @@ def selection(catnrs, sat, group):
             fail(str(e))
         if w:
             warnings.append(w)
-        sets.extend(read_sets(p))
+        sets.extend(read_sets(p, warnings))
 
     if catnrs:
         for c in catnrs.split(","):
@@ -965,9 +1082,9 @@ def selection(catnrs, sat, group):
                 n = 0
             if n <= 0:
                 fail("--catnr is a comma-separated list of catalog numbers")
-            add(f"catnr-{n}.txt", {"CATNR": str(n)})
+            add(f"catnr-{n}.csv", {"CATNR": str(n)})
     elif sat:
-        add("name-" + safe(sat) + ".txt", {"NAME": sat})
+        add("name-" + safe(sat) + ".csv", {"NAME": sat})
         if len(sets) > 5:
             names = "; ".join(f"{s['catnr']} {s['name']}" for s in sets[:20])
             fail(f"{len(sets)} satellites match {json.dumps(sat)}; choose with --catnr: {names}")
@@ -976,7 +1093,7 @@ def selection(catnrs, sat, group):
             fail("--group is one of " + ", ".join(GROUPS))
         if group == "starlink":
             fail("starlink has thousands of satellites: choose some with --catnr")
-        add(f"group-{group}.txt", {"GROUP": group})
+        add(f"group-{group}.csv", {"GROUP": group})
     else:
         fail("choose satellites with --catnr, --sat or --group")
     return sets, warnings
@@ -991,13 +1108,15 @@ def parse_time(s):
         fail("time must be RFC 3339, e.g. 2026-12-01T18:00:00Z")
     if dt.tzinfo is None:
         fail("time must be RFC 3339, e.g. 2026-12-01T18:00:00Z")
+    if not 1900 <= dt.year < 3000:
+        fail("time must be in the years 1900 to 2999")
     return dt.astimezone(timezone.utc)
 
 
 def time_zone(tz, offset):
     if offset:
         m = re.fullmatch(r"([+-])(\d{1,2})(?::?(\d\d))?", offset.strip())
-        if not m:
+        if not m or int(m.group(2)) > 23 or int(m.group(3) or 0) > 59:
             fail("--utc-offset looks like +02:00 or -05:00")
         mins = int(m.group(2)) * 60 + int(m.group(3) or 0)
         return timezone(timedelta(minutes=-mins if m.group(1) == "-" else mins)), offset
@@ -1011,9 +1130,542 @@ def time_zone(tz, offset):
              "Give the zone's UTC offset for those dates instead, e.g. --utc-offset +02:00")
 
 
+# --- brightness, ranking ------------------------------------------------------------------------------
+
+# Everyday name and standard magnitude (1000 km away, half lit) of the satellites that have a published one.
+# Source: Heavens-Above, "Intrinsic brightness" on heavens-above.com/satinfo.aspx?satid=N, read 2026-12-22.
+KNOWN = {25544: ("ISS", -1.8), 48274: ("Tiangong", 0.0), 20580: ("Hubble", 2.2)}
+
+
+def magnitude(std, km, cos_phase):
+    """std + 5 log10(km / 1000) - 2.5 log10(1 + cos phase): a sphere, lit in proportion to its phase."""
+    return std + 5.0 * math.log10(km / 1000.0) - 2.5 * math.log10(max(1.0 + cos_phase, 1e-6))
+
+
+def distance(obs, r):
+    return math.dist(geodetic_to_ecef(*obs), r)
+
+
+def magnitude_estimate(catnr, p, obs):
+    """The brightest a known satellite gets while it can be seen; None for one without a published value."""
+    if catnr not in KNOWN:
+        return None
+    here = geodetic_to_ecef(*obs)
+    return r1(min(magnitude(KNOWN[catnr][1], distance(obs, r), phase_cos(r, here, sun)) for _, _, r, sun, _ in p["seen"]))
+
+
+SCORE_IS = ("up to 100: half for how high it gets while lit, 30 for how near it is then (all of it within 500 km), 20 for how long "
+            "it stays lit (all of it from 5 minutes); satellites with a brightness estimate get 10 more for each magnitude brighter than 3, "
+            "so they can pass 100")
+
+
+def score(top_el, km, lit_minutes, mag):
+    return (50.0 * math.sin(top_el) + 30.0 * min(1.0, 500.0 / km) + 20.0 * min(1.0, lit_minutes / 5.0)
+            + (10.0 * max(0.0, 3.0 - mag) if mag is not None else 0.0))
+
+
+# --- passes, tonight ----------------------------------------------------------------------------------
+
+def pass_list(a, loc, obs, jd0, jd1, sets, warnings):
+    """Every pass between two times as (record for the JSON, raw pass, element set), in time order."""
+    raw = []
+    for st in sets:
+        try:
+            s = Sgp4(st["tle"])
+            found = None if s.error else find_passes(s, obs, jd0, jd1, a.min_el * DEG)
+        except (ValueError, ZeroDivisionError, OverflowError, TypeError):  # TypeError: it decays in mid-pass
+            found = None
+        if found is None:
+            warnings.append(f"{st['catnr']} {st['name']}: no orbit can be computed from its element set")
+            continue
+        for p in found:
+            raw.append((dict(st, orbit=s), p))
+    passes = []
+    for st, p in raw:
+        rise, cul, set_ = jd_to_dt(p["rise"]), jd_to_dt(p["culminate"]), jd_to_dt(p["set"])
+        path = [(round(az / DEG, 1), round(el / DEG, 2)) for az, el in p["path"]]
+        best, high_az = -91.0, 0.0
+        for az, el in path:
+            if el > best:
+                best, high_az = el, az
+        max_el = round(p["max_el"] / DEG, 3)
+        vis_max = round(p["vis_max_el"] / DEG, 2)
+        q = {"catnr": st["catnr"], "name": st["name"],
+             "rise": point(rise, loc, 0, round(p["rise_az"] / DEG, 1)), "highest": point(cul, loc, max_el, high_az),
+             "set": point(set_, loc, 0, round(p["set_az"] / DEG, 1)),
+             "duration_s": int((set_ - rise).total_seconds() + 0.5), "worth_looking": False, "why": ""}
+        if not p["visible"]:
+            q["why"] = "not visible: the sky is not dark, or the satellite is in the earth's shadow"
+        elif vis_max < a.min_el:
+            q["why"] = f"lit against a dark sky only below {a.min_el:.0f} degrees, too low to see well"
+        else:
+            q["worth_looking"], q["why"] = True, "in sunlight against a dark sky"
+        if p["visible"]:
+            q["seen_from"] = point(jd_to_dt(p["vis_start"]), loc, round(p["vis_start_at"][1] / DEG, 2), round(p["vis_start_at"][0] / DEG, 1))
+            q["seen_to"] = point(jd_to_dt(p["vis_end"]), loc, round(p["vis_end_at"][1] / DEG, 2), round(p["vis_end_at"][0] / DEG, 1))
+            if r1(vis_max):
+                q["seen_max_elevation_deg"] = r1(vis_max)
+        passes.append((q, p, st))
+    passes.sort(key=lambda x: x[0]["rise"]["utc"])
+    return passes
+
+
+def passes_report(a, loc, loc_name, t0, sets, warnings):
+    obs = (a.lat * DEG, a.lon * DEG, a.alt_m / 1000.0)
+    jd0 = dt_to_jd(t0)
+    found = pass_list(a, loc, obs, jd0, jd0 + a.hours / 24.0, sets, warnings)
+    els = []
+    for st in sets:
+        age = (t0 - st["epoch"]).total_seconds() / 86400
+        els.append({"catnr": st["catnr"], "name": st["name"], "epoch": st["epoch"].replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "age_days_at_start": r1(age), "accuracy": accuracy(abs(age))})
+    worth = [x for x in found if x[0]["worth_looking"]]
+    shown = worth if a.visible_only else found
+    res = {"observer": {"lat": a.lat, "lon": a.lon, "alt_m": a.alt_m, "timezone": loc_name},
+           "window": {"from": fmt_local(t0, loc, False), "to": fmt_local(t0 + timedelta(hours=a.hours), loc, False)},
+           "min_elevation_deg": a.min_el, "element_sets": els, "passes": [q for q, _, _ in shown],
+           "summary": {"passes": len(found), "worth_looking": len(worth)}, "warnings": warnings}
+    files = write_files(a, worth, shown, obs, loc, loc_name)
+    if files:
+        res["files"] = files
+    return res
+
+
+def highest_seen(p):
+    """(Julian date, azimuth, elevation, position) of the highest sample at which the satellite can be seen."""
+    jd, (az, el), r, _, _ = max(p["seen"], key=lambda x: x[1][1])
+    return jd, az, el, r
+
+
+def tonight_report(a, loc, loc_name, t0, sets, warnings):
+    """The best passes of the night, best first."""
+    obs = (a.lat * DEG, a.lon * DEG, a.alt_m / 1000.0)
+    res = {"observer": {"lat": a.lat, "lon": a.lon, "alt_m": a.alt_m, "timezone": loc_name}, "night": None,
+           "satellites_checked": len(sets), "worth_looking": 0, "best": [], "score_is": SCORE_IS,
+           "note": "clouds are not known; magnitude_estimate is good to about 1 magnitude, lower is brighter, null means no published value",
+           "warnings": warnings}
+    dark = night(obs, dt_to_jd(t0))
+    if not dark:
+        res["note"] = "the sky does not get dark here in the next 24 hours, so no satellite can be seen"
+        return res
+    res["night"] = {"from": fmt_local(jd_to_dt(dark[0]), loc, False), "to": fmt_local(jd_to_dt(dark[1]), loc, False)}
+    ranked = []
+    for x in pass_list(a, loc, obs, *dark, sets, warnings):
+        q, p, st = x
+        if q["worth_looking"] and p["vis_end"] >= dark[0]:
+            jd, az, el, r = highest_seen(p)
+            km, mag = distance(obs, r), magnitude_estimate(st["catnr"], p, obs)
+            minutes = (len(p["seen"]) - 1) * (p["set"] - p["rise"]) / (len(p["path"]) - 1) * 1440.0
+            ranked.append((score(el, km, minutes, mag), x, {
+                "catnr": st["catnr"], "name": st["name"], "seen_from": q["seen_from"],
+                "seen_highest": point(jd_to_dt(jd), loc, el / DEG, az / DEG), "seen_to": q["seen_to"],
+                "lit_minutes": r1(minutes), "distance_km": int(go_round(km)), "magnitude_estimate": mag,
+                "accuracy": accuracy(abs(jd - st["tle"].jd_epoch))}))
+    ranked.sort(key=lambda y: (-y[0], y[1][1]["rise"]))
+    best = []
+    for sc, x, rec in ranked:
+        # ships docked to a station fly with it: one line for all of them within 10 km
+        at = x[1]["vis_start"]
+        host = next((y for y in best if abs(y[0][1]["vis_start"] - at) < 30 / 86400.0
+                     and math.dist(ecef_at(y[0][2]["orbit"], at), ecef_at(x[2]["orbit"], at)) < 10.0), None)
+        if host:
+            host[1].setdefault("flies_with", []).append(f"{rec['catnr']} {rec['name']}")
+        else:
+            best.append((x, {"rank": len(best) + 1, "score": r1(sc), **rec}))
+    res["worth_looking"] = len(best)
+    best = best[:a.top]
+    res["best"] = [rec for _, rec in best]
+    chosen = [x for x, _ in best]
+    files = write_files(a, chosen, chosen, obs, loc, loc_name)
+    if files:
+        res["files"] = files
+    return res
+
+
+# --- files: calendar and sky chart ----------------------------------------------------------------------
+
+def check_outputs(paths, force):
+    paths = [p for p in paths if p]
+    if len({os.path.normcase(os.path.abspath(p)) for p in paths}) < len(paths):
+        fail("give each output its own file name")
+    for p in paths:
+        if os.path.exists(p) and not force:
+            fail(f"{p} already exists: choose another name, or add --force to replace it")
+
+
+def save(path, text, force):
+    try:
+        with open(path, "w" if force else "x", encoding="utf-8", newline="") as f:
+            f.write(text)
+    except OSError as e:
+        fail(f"cannot write {path}: {e.strerror or e}")
+
+
+def write_files(a, worth, shown, obs, loc, loc_name):
+    """Writes --ics and --chart; what was written, for the JSON."""
+    files = {}
+    if a.ics:
+        files["ics"] = {"file": a.ics, "events": len(worth), "alarm_minutes_before": a.alarm or None}
+        if worth:
+            save(a.ics, calendar(worth, obs, loc, a.alarm), a.force)
+    if a.chart:
+        files["chart"] = {"file": a.chart, "charts": min(len(shown), MAX_CHARTS)}
+        if len(shown) > MAX_CHARTS:
+            files["chart"]["left_out"] = len(shown) - MAX_CHARTS
+        if shown:
+            save(a.chart, chart_page(shown[:MAX_CHARTS], len(shown), obs, loc, loc_name), a.force)
+    for f in files.values():
+        if not (f.get("events") or f.get("charts")):
+            f.update(file=None, note="not written: there is no pass to put in it")
+    return files
+
+
+def title_name(st):
+    name = " ".join("".join(c if c.isprintable() else " " for c in st["name"]).split())
+    return KNOWN[st["catnr"]][0] if st["catnr"] in KNOWN else name or f"Satellite {st['catnr']}"
+
+
+def in_words(q, p, st, obs, loc):
+    """A visible pass in plain words, and a list of sentences on what the numbers rest on."""
+    jd, az, el, _ = highest_seen(p)
+    a, b, hi = q["seen_from"], q["seen_to"], point(jd_to_dt(jd), loc, el / DEG, az / DEG)
+    clock = lambda pt: pt["local"][11:19]
+    top = ("That is its highest. " if hi["utc"] == a["utc"] else
+           f"Highest at {clock(hi)} in the {hi['direction']}, {go_round(hi['elevation_deg']):.0f} deg up. ")
+    what = (f"Appears at {clock(a)} {a['local'][20:]} in the {a['direction']}, {go_round(a['elevation_deg']):.0f} deg up. {top}"
+            f"Gone at {clock(b)} in the {b['direction']}, {go_round(b['elevation_deg']):.0f} deg up.")
+    age = jd - st["tle"].jd_epoch
+    # for the ISS, a set of 10 December 2026 was 12.5 s off after 11.4 days: too much for "about a second" all week
+    good = accuracy(abs(age)).replace("about a second", "a few seconds")
+    rests = [f"Orbital data from {st['epoch']:%Y-%m-%d %H:%M} UTC, {r1(abs(age))} days {'before' if age >= 0 else 'after'} the pass: {good}."]
+    mag = magnitude_estimate(st["catnr"], p, obs)
+    if mag is not None:
+        rests.insert(0, f"Estimated magnitude {mag:.1f}, give or take 1 (lower is brighter).")
+    return what, rests
+
+
+def ics_text(s):
+    s = "".join(c for c in s if c == "\n" or c.isprintable())
+    return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def fold(line):
+    """RFC 5545: at most 75 octets a line, never cutting a character."""
+    out, n = [], 0
+    for ch in line:
+        w = len(ch.encode("utf-8"))
+        if n + w > 75:
+            out.append("\r\n ")
+            n = 1
+        out.append(ch)
+        n += w
+    return "".join(out)
+
+
+def calendar(items, obs, loc, alarm):
+    now = datetime.now(timezone.utc)
+    utc = lambda dt: dt.strftime("%Y%m%dT%H%M%SZ")
+    where = f"{obs[0] / DEG:.1f},{obs[1] / DEG:.1f}"
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Orbit//sky//EN", "CALSCALE:GREGORIAN"]
+    for q, p, st in items:
+        what, rests = in_words(q, p, st, obs, loc)
+        start, end = (datetime.fromisoformat(q[k]["utc"].replace("Z", "+00:00")) for k in ("seen_from", "seen_to"))
+        top = go_round(highest_seen(p)[2] / DEG)
+        title = f"{title_name(st)}, up to {top:.0f} deg, {q['seen_from']['direction']} to {q['seen_to']['direction']}"
+        # A satellite comes back after 87 minutes at the least, so 80-minute slots keep passes apart, and a pass
+        # keeps its UID when newer data moves it by seconds.
+        slot = int(p["culminate"] * 18)
+        uid = hashlib.sha256(f"{st['catnr']}|{where}|{slot}".encode()).hexdigest()[:24]
+        lines += ["BEGIN:VEVENT", f"UID:{uid}@orbit-sky", f"DTSTAMP:{utc(now)}", f"SEQUENCE:{int(now.timestamp()) // 60}",
+                  f"DTSTART:{utc(start)}", f"DTEND:{utc(max(end, start + timedelta(seconds=10)))}", "SUMMARY:" + ics_text(title),
+                  "DESCRIPTION:" + ics_text("\n".join([what, *rests, "Clouds are not known: check the sky first."])), "TRANSP:TRANSPARENT"]
+        if alarm:
+            lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"TRIGGER:-PT{alarm}M", "DESCRIPTION:" + ics_text(title), "END:VALARM"]
+        lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(fold(x) for x in lines) + "\r\n"
+
+
+# Name, right ascension and declination in degrees (J2000), magnitude: the brightest stars, and four easy patterns.
+STARS = [
+    ("Sirius", 101.287, -16.716, -1.46), ("Canopus", 95.988, -52.696, -0.74), ("Alpha Centauri", 219.902, -60.834, -0.27),
+    ("Arcturus", 213.915, 19.182, -0.05), ("Vega", 279.235, 38.784, 0.03), ("Capella", 79.172, 45.998, 0.08),
+    ("Rigel", 78.634, -8.202, 0.13), ("Procyon", 114.825, 5.225, 0.34), ("Achernar", 24.429, -57.237, 0.46),
+    ("Betelgeuse", 88.793, 7.407, 0.5), ("Hadar", 210.956, -60.373, 0.61), ("Altair", 297.696, 8.868, 0.76),
+    ("Acrux", 186.650, -63.099, 0.76), ("Aldebaran", 68.980, 16.509, 0.86), ("Antares", 247.352, -26.432, 0.96),
+    ("Spica", 201.298, -11.161, 0.97), ("Pollux", 116.329, 28.026, 1.14), ("Fomalhaut", 344.413, -29.622, 1.16),
+    ("Deneb", 310.358, 45.280, 1.25), ("Mimosa", 191.930, -59.689, 1.25), ("Regulus", 152.093, 11.967, 1.39),
+    ("Castor", 113.650, 31.888, 1.58), ("Gacrux", 187.791, -57.113, 1.64), ("Bellatrix", 81.283, 6.350, 1.64),
+    ("Elnath", 81.573, 28.608, 1.65), ("Alnilam", 84.053, -1.202, 1.69), ("Alnitak", 85.190, -1.943, 1.77),
+    ("Alioth", 193.507, 55.960, 1.77), ("Dubhe", 165.932, 61.751, 1.79), ("Alkaid", 206.885, 49.313, 1.86),
+    ("Peacock", 306.412, -56.735, 1.94), ("Polaris", 37.955, 89.264, 1.98), ("Mizar", 200.981, 54.925, 2.04),
+    ("Alpheratz", 2.097, 29.090, 2.06), ("Saiph", 86.939, -9.670, 2.09), ("Mintaka", 83.002, -0.299, 2.23),
+    ("Schedar", 10.127, 56.537, 2.24), ("Caph", 2.295, 59.150, 2.27), ("Merak", 165.460, 56.382, 2.37),
+    ("Phecda", 178.458, 53.695, 2.44), ("Gamma Cassiopeiae", 14.177, 60.717, 2.47), ("Ruchbah", 21.454, 60.235, 2.68),
+    ("Delta Crucis", 183.786, -58.749, 2.79), ("Megrez", 183.857, 57.033, 3.31), ("Segin", 28.599, 63.670, 3.37)]
+PATTERNS = {
+    "Big Dipper": ["Alkaid Mizar Alioth Megrez Phecda Merak Dubhe Megrez"],
+    "Orion": ["Betelgeuse Bellatrix Mintaka Rigel Saiph Alnitak Betelgeuse", "Mintaka Alnilam Alnitak"],
+    "Cassiopeia": ["Caph|Schedar|Gamma Cassiopeiae|Ruchbah|Segin"],
+    "Southern Cross": ["Acrux Gacrux", "Mimosa|Delta Crucis"]}
+MAX_CHARTS = 40
+SKY_R = 178.0
+
+
+def sky_xy(az, el):
+    """Where a direction falls on the chart: zenith in the middle, horizon on the circle, north up, east left."""
+    d = SKY_R * (1.0 - el / (PI / 2))
+    return -d * math.sin(az), -d * math.cos(az)
+
+
+def stars_at(obs, jd):
+    return {name: look_angles(obs, teme_to_ecef(star_position(ra, dec, jd), jd)) for name, ra, dec, _ in STARS}
+
+
+def moon_at(obs, jd):
+    """((azimuth, elevation), lit share) of the moon."""
+    moon = moon_position(jd)
+    return look_angles(obs, teme_to_ecef(moon, jd)), (1.0 + phase_cos(moon, (0.0, 0.0, 0.0), sun_position(jd))) / 2.0
+
+
+def sky_svg(q, p, st, obs, loc, label):
+    out, taken = [], []
+    esc = lambda s: html.escape(s, quote=True)
+
+    def text(x, y, s, cls, anchor="middle", force=False):
+        """Writes a label unless it would cover another one; says whether it did."""
+        w = len(s) * 5.6 + 2.0
+        x0 = x - (w / 2 if anchor == "middle" else w if anchor == "end" else 0.0)
+        box = (x0, y - 10.0, x0 + w, y + 3.0)
+        if not force and any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in taken):
+            return False
+        taken.append(box)
+        out.append(f'<text x="{x:.1f}" y="{y:.1f}" class="{cls}" text-anchor="{anchor}">{esc(s)}</text>')
+        return True
+
+    out.append(f'<circle r="{SKY_R:.0f}" class="sky"/>')
+    for el in (30, 60):
+        out.append(f'<circle r="{SKY_R * (1 - el / 90):.1f}" class="grid"/>')
+    out.append(f'<path class="grid" d="M0 {-SKY_R:.0f}V{SKY_R:.0f}M{-SKY_R:.0f} 0H{SKY_R:.0f}"/>')
+    for k, name in enumerate(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]):
+        x, y = sky_xy(k * PI / 4, 0.0)
+        text(x * 1.075, y * 1.075 + 4, name, "dir" if k % 2 == 0 else "dir minor", force=True)
+
+    # stars and moon at the middle of the visible part; labels keep clear of the moon and the bright stars
+    mid = (p["vis_start"] + p["vis_end"]) / 2 if p["seen"] else p["culminate"]
+    where = {n: a for n, a in stars_at(obs, mid).items() if a[1] > 0}
+    (az, el), share = moon_at(obs, mid)
+    for d, spots in ((8.0, [(az, el)]), (3.0, [where[n] for n, _, _, mag in STARS if n in where and mag < 1.5])):
+        taken += [(x - d, y - d, x + d, y + d) for x, y in (sky_xy(*a) for a in spots)]
+
+    # the satellite's path: consecutive computed samples, solid only between two samples at which it can be seen
+    lit = {x[4] for x in p["seen"]}
+    pts = [sky_xy(az, max(el, 0.0)) for az, el in p["path"]]
+    track, k = [], 0
+    while k < len(pts) - 1:
+        on = k in lit and k + 1 in lit
+        m = k + 1
+        while m < len(pts) - 1 and (m in lit and m + 1 in lit) == on:
+            m += 1
+        track.append(f'<polyline class="{"lit" if on else "shadow"}" points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in pts[k:m + 1])}"/>')
+        k = m
+
+    def beside(jd):
+        """A point on the path at a moment, and the unit vector across the path, away from the middle of the chart."""
+        a, b = (sky_xy(*look_angles(obs, ecef_at(st["orbit"], t))) for t in (jd, jd - 5 / 86400.0))  # back: a decaying one has no later
+        dx, dy = a[0] - b[0], a[1] - b[1]
+        n = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / n, dx / n
+        if nx * a[0] + ny * a[1] < 0:
+            nx, ny = -nx, -ny
+        return a, (nx, ny), (dx / n, dy / n)
+
+    marks, written = [], set()
+
+    def mark(jd, cls, size):
+        (x, y), (nx, ny), _ = beside(jd)
+        marks.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{size}" class="{cls}"/>')
+        clock = jd_to_dt(jd).astimezone(loc).strftime("%H:%M")
+        if clock not in written:
+            for nx, ny in ((nx, ny), (-nx, -ny)):
+                anchor = "start" if nx > 0.35 else "end" if nx < -0.35 else "middle"
+                if text(x + nx * 8, y + ny * 8 + (4 + 4 * ny), clock, "time" if cls == "tick on" else "time off", anchor):
+                    written.add(clock)
+                    break
+
+    if p["seen"]:
+        mark(p["vis_start"], "tick on", 3.6)
+        mark(p["vis_end"], "tick on", 3.6)
+    minutes = (p["set"] - p["rise"]) * 1440.0
+    step = next((m for m in (1, 2, 5, 10, 15, 30, 60, 120, 240) if minutes / m <= 15), 480)
+    first = jd_to_dt(p["rise"]).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    first += timedelta(minutes=-(first.hour * 60 + first.minute) % step)
+    jd = dt_to_jd(first)
+    while jd < p["set"]:
+        near = round((jd - p["rise"]) / (p["set"] - p["rise"]) * (len(pts) - 1))
+        mark(jd, "tick on" if near in lit else "tick", 2.2)
+        jd += step / 1440.0
+    taken += [(x - 1.5, y - 1.5, x + 1.5, y + 1.5) for x, y in pts]
+
+    sky = []
+    for name, lines in PATTERNS.items():
+        used = []
+        for line in lines:
+            stars = line.split("|") if "|" in line else line.split()
+            for u, v in zip(stars, stars[1:]):
+                if u in where and v in where:
+                    used += [sky_xy(*where[u]), sky_xy(*where[v])]
+                    sky.append('<line class="pattern" x1="{:.1f}" y1="{:.1f}" x2="{:.1f}" y2="{:.1f}"/>'.format(*used[-2], *used[-1]))
+        if len(used) > 3:
+            x = sum(x for x, _ in used) / len(used)
+            text(x, max(y for _, y in used) + 13, name, "name") or text(x, min(y for _, y in used) - 6, name, "name")
+    if el > 0:
+        x, y = sky_xy(az, el)
+        sky.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="7" class="moon"/>')
+        text(x, y + 20, f"Moon, {share * 100:.0f}% lit", "name") or text(x, y - 13, f"Moon, {share * 100:.0f}% lit", "name")
+    for name, _, _, mag in STARS:
+        if name in where:
+            x, y = sky_xy(*where[name])
+            sky.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{max(1.0, 3.0 - 0.75 * mag):.1f}" class="star"/>')
+            if mag < 1.5 or name == "Polaris":
+                text(x, y + 14, name, "name") or text(x, y - 7, name, "name")
+
+    arrow = ""
+    if p["seen"] and math.dist(beside(p["vis_start"])[0], beside(p["vis_end"])[0]) > 50:
+        jd = p["vis_start"] + 0.45 * (p["vis_end"] - p["vis_start"])
+        (x, y), _, (dx, dy) = beside(jd)
+        arrow = f'<path class="arrow" transform="translate({x:.1f} {y:.1f}) rotate({math.degrees(math.atan2(dy, dx)):.0f})" d="M8 0L-4 5V-5Z"/>'
+    grid = next(i for i, x in enumerate(out) if "<text" in x)
+    return (f'<svg viewBox="-205 -205 410 410" role="img" aria-label="{esc(label)}">' + "".join(out[:grid] + sky + track + marks) + arrow
+            + "".join(out[grid:]) + "</svg>"), mid
+
+
+CHART_CSS = """
+:root{color-scheme:light dark;--bg:#fff;--ink:#16202e;--soft:#566176;--line:#cfd7e3;--sky:#edf2fa;--grid:#c3cede;--star:#1f2c44;--path:#b3261e;--off:#6b778c;--moon:#e0b23c}
+@media screen and (prefers-color-scheme:dark){:root{--bg:#0d1117;--ink:#e8edf5;--soft:#a3aec0;--line:#2c3646;--sky:#111c33;--grid:#33425e;--star:#f1f5ff;--path:#ffb454;--off:#8e9bb3;--moon:#f3dc92}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.5rem;line-height:1.25;margin:0 0 4px}
+h2{font-size:1.3rem;line-height:1.3;margin:0;overflow-wrap:anywhere}
+p{margin:6px 0}
+.soft{color:var(--soft);font-size:.9rem}
+a{color:inherit}
+nav ol{padding-left:1.4em;margin:12px 0}
+section{border-top:1px solid var(--line);margin-top:24px;padding-top:20px}
+svg{display:block;width:100%;max-width:620px;margin:8px auto;font-family:inherit}
+table{width:100%;border-collapse:collapse;margin:8px 0}
+th,td{text-align:left;padding:6px 8px 6px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{font-weight:600}
+.sky{fill:var(--sky);stroke:var(--off);stroke-width:1.2}
+.grid{fill:none;stroke:var(--grid);stroke-width:.7}
+.pattern{stroke:var(--off);stroke-width:.7;opacity:.75}
+.star{fill:var(--star)}
+.moon{fill:var(--moon);stroke:var(--off);stroke-width:.8}
+.lit{fill:none;stroke:var(--path);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.shadow{fill:none;stroke:var(--off);stroke-width:1.8;stroke-dasharray:5 4}
+.tick{fill:var(--off)}
+.tick.on,.arrow{fill:var(--path)}
+.tick.on{stroke:var(--sky);stroke-width:1}
+svg text{font-size:10.5px;fill:var(--ink);paint-order:stroke;stroke:var(--sky);stroke-width:2.5px;stroke-linejoin:round}
+svg text.dir{font-size:14px;font-weight:700;stroke:none}
+svg text.minor{font-size:10.5px;font-weight:400;fill:var(--soft)}
+svg text.time{font-weight:700}
+svg text.off{font-weight:400;fill:var(--soft)}
+svg text.name{font-size:9.5px;fill:var(--soft)}
+.key{display:flex;flex-wrap:wrap;gap:4px 20px;padding:0;margin:8px 0;list-style:none;font-size:.9rem}
+.key svg{display:inline-block;width:34px;height:10px;margin:0 6px 0 0;vertical-align:middle}
+@media print{main{max-width:none;padding:0}nav{display:none}section{border:0;margin:0;padding:0;break-inside:avoid}section+section{break-before:page}svg{max-width:150mm}body{font-size:11pt}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+"""
+
+
+def chart_page(items, total, obs, loc, loc_name):
+    esc = lambda s: html.escape("".join(c for c in str(s) if c.isprintable()), quote=True)
+    links, parts = [], []
+    for i, (q, p, st) in enumerate(items, 1):
+        name = title_name(st)
+        if p["seen"]:
+            what, rests = in_words(q, p, st, obs, loc)
+            jd, az, el, _ = highest_seen(p)
+            rows = [("Appears", q["seen_from"]), ("Highest", point(jd_to_dt(jd), loc, el / DEG, az / DEG)), ("Gone", q["seen_to"])]
+        else:
+            what, rests = "It cannot be seen: " + q["why"].removeprefix("not visible: ") + ".", []
+            rows = [("Rises", q["rise"]), ("Highest", q["highest"]), ("Sets", q["set"])]
+        day = f"{datetime.strptime(rows[0][1]['local'][:10], '%Y-%m-%d'):%A} {rows[0][1]['local'][:10]}"
+        svg, mid = sky_svg(q, p, st, obs, loc, f"Sky chart of {name}. {what}")
+        table = "".join(f"<tr><th scope=\"row\">{a}</th><td>{b['local'][11:19]}</td><td>{b['direction']}</td><td>{go_round(b['elevation_deg']):.0f}&deg;</td></tr>"
+                        for a, b in rows)
+        links.append(f'<li><a href="#pass-{i}">{esc(name)}, {esc(rows[0][1]["local"][:16])}, up to {go_round(rows[1][1]["elevation_deg"]):.0f}&deg;</a></li>')
+        parts.append(f'''<section id="pass-{i}">
+<h2>{esc(name)}, {day}</h2>
+<p>{esc(what)}</p>
+{svg}
+<ul class="key"><li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="lit" d="M2 5H32"/></svg>you can see it</li><li><svg viewBox="0 0 34 10" aria-hidden="true"><path class="shadow" d="M2 5H32"/></svg>you cannot: in the earth's shadow, or the sky is too bright</li></ul>
+<table><thead><tr><th scope="col">What</th><th scope="col">Time</th><th scope="col">Look</th><th scope="col">Height</th></tr></thead><tbody>{table}</tbody></table>
+<p class="soft">Stars and Moon as at {jd_to_dt(mid).astimezone(loc):%H:%M}. {esc(" ".join(rests))}</p>
+</section>''')
+    lat, lon = obs[0] / DEG, obs[1] / DEG
+    place = f"{abs(lat):.2f}&deg; {'N' if lat >= 0 else 'S'}, {abs(lon):.2f}&deg; {'E' if lon >= 0 else 'W'}"
+    nav = f'<nav aria-label="Passes"><ol>{"".join(links)}</ol></nav>' if len(items) > 1 else ""
+    more = f"<p>Only the first {len(items)} of {total} passes are drawn. Ask for fewer satellites or hours to see the others.</p>" if total > len(items) else ""
+    return f'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky chart: {esc(title_name(items[0][2])) if len(items) == 1 else f"{len(items)} satellite passes"}</title>
+<style>{CHART_CSS}</style>
+</head>
+<body>
+<main>
+<h1>Where to look</h1>
+<p class="soft">Seen from {place}. Times: {esc(loc_name)}.</p>
+<p>The circle is the whole sky: its edge is the horizon and its middle is straight overhead. Face the direction where the satellite appears and turn the page until that letter is at the bottom.</p>
+{nav}{more}
+{"".join(parts)}
+<p class="soft">Star positions are good to a fraction of a degree. Clouds, trees, buildings, city lights and planets are not shown: a bright "star" that is not on the chart is often a planet.</p>
+</main>
+</body>
+</html>
+'''
+
+
+# --- demo -----------------------------------------------------------------------------------------------
+
+DEMO_SETS = """OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT
+DEMO STATION (invented),2026-000A,2026-12-01T12:00:00.000000,15.50000000,.0006,51.6000,260.0000,90.0000,185.0000,0,U,999001,999,1,.1E-3,.5E-4,0
+DEMO ROCKET BODY (invented),2026-000B,2026-12-01T12:00:00.000000,14.30000000,.0030,82.5000,165.0000,120.0000,10.0000,0,U,999002,999,1,.5E-4,.1E-5,0
+DEMO TELESCOPE (invented),2026-000C,2026-12-01T12:00:00.000000,15.10000000,.0002,60.0000,195.0000,80.0000,250.0000,0,U,999003,999,1,.5E-4,.1E-4,0
+"""
+
+
+def demo(ap, out, force):
+    """Writes an invented sample and runs passes and tonight on it, without the network."""
+    names = ["sample-elements.csv", "passes.json", "passes.ics", "chart.html", "tonight.json"]
+    sample, passes, ics, chart, best = paths = [os.path.join(out, n) for n in names]
+    check_outputs(paths, force)
+    try:
+        os.makedirs(out, exist_ok=True)
+    except OSError as e:
+        fail(f"cannot create {out}: {e.strerror or e}")
+    save(sample, DEMO_SETS, force)
+    place = ["--lat", "51.5", "--lon", "-0.13", "--start", "2026-12-01T15:00:00Z"] + (["--force"] if force else [])
+    t0 = parse_time("2026-12-01T15:00:00Z")
+    a = ap.parse_args(["passes", *place, "--hours", "24", "--visible-only", "--ics", ics, "--chart", chart])
+    found = passes_report(a, timezone.utc, "UTC", t0, read_sets(sample), [])
+    save(passes, json.dumps(found, indent=1, ensure_ascii=False) + "\n", force)
+    top = tonight_report(ap.parse_args(["tonight", *place]), timezone.utc, "UTC", t0, read_sets(sample), [])
+    save(best, json.dumps(top, indent=1, ensure_ascii=False) + "\n", force)
+    return {"demo": "INVENTED SAMPLE: these three satellites do not exist. Do not go out to look for them.",
+            "observer": found["observer"], "satellites": [s["name"] for s in found["element_sets"]],
+            "worth_looking": found["summary"]["worth_looking"],
+            "best_tonight": [f"{b['name']}, {b['seen_from']['local']}, up to {b['seen_highest']['elevation_deg']} deg, score {b['score']}" for b in top["best"]],
+            "files": paths, "next": "for real satellites: python sky.py tonight --lat LAT --lon LON --tz ZONE"}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python sky.py", description="When and where to look for a satellite.")
-    ap.add_argument("command", choices=["find", "passes", "where"])
+    ap.add_argument("command", choices=["find", "passes", "tonight", "where", "demo"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("--lat", type=float)
     ap.add_argument("--lon", type=float)
@@ -1028,6 +1680,16 @@ def main(argv=None):
     ap.add_argument("--start", default="")
     ap.add_argument("--time", default="")
     ap.add_argument("--visible-only", action="store_true")
+    ap.add_argument("--ics", default="", metavar="FILE")
+    ap.add_argument("--alarm", type=int, default=10, metavar="MINUTES")
+    ap.add_argument("--chart", default="", metavar="FILE")
+    ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("--out", default="", metavar="DIR")
+    ap.add_argument("--force", action="store_true")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--utc-offset" in argv[:-1]:  # before Python 3.14, argparse takes "-05:00" for an option
+        i = argv.index("--utc-offset")
+        argv[i:i + 2] = ["--utc-offset=" + argv[i + 1]]
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     now = datetime.now(timezone.utc)
@@ -1037,76 +1699,38 @@ def main(argv=None):
         if not a.name or len(a.name.strip()) < 2:
             fail("usage: python sky.py find NAME (at least 2 characters)")
         try:
-            p, w = elements("name-" + safe(a.name) + ".txt", {"NAME": a.name})
+            p, w = elements("name-" + safe(a.name) + ".csv", {"NAME": a.name})
         except LookupError as e:
             emit({"query": a.name, "satellites": [], "note": str(e)})
             return 0
+        problems = []
         res = {"query": a.name, "satellites": [{"catnr": s["catnr"], "name": s["name"],
-                                                 "element_set_age_days": r1((now - s["epoch"]).total_seconds() / 86400)} for s in read_sets(p)]}
-        if w:
-            res["warning"] = w
+                                                 "element_set_age_days": r1((now - s["epoch"]).total_seconds() / 86400)} for s in read_sets(p, problems)]}
+        if w or problems:
+            res["warning"] = "; ".join(filter(None, [w, *problems]))
         emit(res)
         return 0
 
-    if a.command == "passes":
+    if a.command in ("passes", "tonight"):
         if a.lat is None or a.lon is None or not -90 <= a.lat <= 90 or not -180 <= a.lon <= 180:
             fail("--lat (-90..90) and --lon (-180..180) are required")
         if not 1 <= a.hours <= 240 or not 0 <= a.min_el <= 90 or not -500 <= a.alt_m <= 9000:
             fail("--hours 1..240, --min-el 0..90, --alt-m -500..9000")
+        if not 0 <= a.alarm <= 1440 or not 1 <= a.top <= 50:
+            fail("--alarm 0..1440 minutes, --top 1..50")
+        if a.command == "tonight" and not (a.catnr or a.sat or a.group):
+            a.group = "visual"
+        check_outputs([a.ics, a.chart], a.force)
         loc, loc_name = time_zone(a.tz, a.utc_offset)
         t0 = parse_time(a.start).replace(microsecond=0)
         sets, warnings = selection(a.catnr, a.sat, a.group)
-        obs = (a.lat * DEG, a.lon * DEG, a.alt_m / 1000.0)
-        jd0 = dt_to_jd(t0)
-        raw = []
-        for st in sets:
-            try:
-                s = Sgp4(Tle(st["l1"], st["l2"], st["name"]))
-            except (ValueError, ZeroDivisionError):
-                continue
-            if s.error:
-                continue
-            for p in find_passes(s, obs, jd0, jd0 + a.hours / 24.0, a.min_el * DEG):
-                raw.append((st, p))
-        passes, worth = [], 0
-        for st, p in raw:
-            rise, cul, set_ = jd_to_dt(p["rise"]), jd_to_dt(p["culminate"]), jd_to_dt(p["set"])
-            path = [(round(az / DEG, 1), round(el / DEG, 2)) for az, el in p["path"]]
-            best, high_az = -91.0, 0.0
-            for az, el in path:
-                if el > best:
-                    best, high_az = el, az
-            max_el = round(p["max_el"] / DEG, 3)
-            vis_max = round(p["vis_max_el"] / DEG, 2)
-            q = {"catnr": st["catnr"], "name": st["name"],
-                 "rise": point(rise, loc, 0, round(p["rise_az"] / DEG, 1)), "highest": point(cul, loc, max_el, high_az),
-                 "set": point(set_, loc, 0, round(p["set_az"] / DEG, 1)),
-                 "duration_s": int((set_ - rise).total_seconds() + 0.5), "worth_looking": False, "why": ""}
-            if not p["visible"]:
-                q["why"] = "not visible: the sky is not dark, or the satellite is in the earth's shadow"
-            elif vis_max < a.min_el:
-                q["why"] = f"lit against a dark sky only below {a.min_el:.0f} degrees, too low to see well"
-            else:
-                q["worth_looking"], q["why"] = True, "in sunlight against a dark sky"
-                worth += 1
-            if p["visible"]:
-                q["seen_from"] = point(jd_to_dt(p["vis_start"]), loc, round(p["vis_start_at"][1] / DEG, 2), round(p["vis_start_at"][0] / DEG, 1))
-                q["seen_to"] = point(jd_to_dt(p["vis_end"]), loc, round(p["vis_end_at"][1] / DEG, 2), round(p["vis_end_at"][0] / DEG, 1))
-                if r1(vis_max):
-                    q["seen_max_elevation_deg"] = r1(vis_max)
-            passes.append(q)
-        passes.sort(key=lambda q: q["rise"]["utc"])
-        if a.visible_only:
-            passes = [q for q in passes if q["worth_looking"]]
-        els = []
-        for st in sets:
-            age = (t0 - st["epoch"]).total_seconds() / 86400
-            els.append({"catnr": st["catnr"], "name": st["name"], "epoch": st["epoch"].replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        "age_days_at_start": r1(age), "accuracy": accuracy(abs(age))})
-        emit({"observer": {"lat": a.lat, "lon": a.lon, "alt_m": a.alt_m, "timezone": loc_name},
-              "window": {"from": fmt_local(t0, loc, False), "to": fmt_local(t0 + timedelta(hours=a.hours), loc, False)},
-              "min_elevation_deg": a.min_el, "element_sets": els, "passes": passes,
-              "summary": {"passes": len(raw), "worth_looking": worth}, "warnings": warnings})
+        emit((passes_report if a.command == "passes" else tonight_report)(a, loc, loc_name, t0, sets, warnings))
+        return 0
+
+    if a.command == "demo":
+        if not a.out:
+            fail("usage: python sky.py demo --out DIR")
+        emit(demo(ap, a.out, a.force))
         return 0
 
     if not a.catnr or "," in a.catnr:
@@ -1115,8 +1739,10 @@ def main(argv=None):
     t = parse_time(a.time).replace(microsecond=0)
     jd = dt_to_jd(t)
     for st in sets:
-        s = Sgp4(Tle(st["l1"], st["l2"], st["name"]))
-        r = ecef_at(s, jd)
+        try:
+            r = ecef_at(Sgp4(st["tle"]), jd)
+        except (ValueError, ZeroDivisionError, OverflowError):
+            r = None
         if r is None:
             continue
         lat, lon, alt = ecef_to_geodetic(r)

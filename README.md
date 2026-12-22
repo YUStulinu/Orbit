@@ -1,6 +1,6 @@
 # Orbit
 
-> **Use it from your AI agent.** The [Satellite Pass Predictor: See the ISS Tonight](https://agensi.io/skills/satellite-pass-predictor-see-the-iss-tonight) skill on Agensi teaches Claude Code, Codex, Cursor and other agents to run it for you. It is free, and also in [skill/](skill) here: copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/satellite-pass-predictor-see-the-iss-tonight`). Also on [Payhip](https://payhip.com/b/LowJd), [Gumroad](https://iustinprodan.gumroad.com/l/dypbo) and [AgentAlley](https://agentalley.io/item/?slug=orbit-see-when-the-iss-passes-over-you).
+> **Use it from your AI agent.** The [Satellite Pass Predictor: See the ISS Tonight](https://agensi.io/skills/satellite-pass-predictor-see-the-iss-tonight) skill on Agensi teaches Claude Code, Codex, Cursor and other agents to run it for you. It lists the passes you can really see, writes a calendar file with a reminder before each one, draws a printable sky chart, and needs only Python. It is free, and also in [skill/](skill) here: copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/satellite-pass-predictor-see-the-iss-tonight`). Also on [Payhip](https://payhip.com/b/LowJd), [Gumroad](https://iustinprodan.gumroad.com/l/dypbo) and [AgentAlley](https://agentalley.io/item/?slug=orbit-see-when-the-iss-passes-over-you).
 
 Satellite tracking and pass prediction, built around an SGP4/SDP4 propagator written from scratch.
 
