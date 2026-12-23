@@ -254,3 +254,7 @@ passes over Bucharest, using the element set in [samples/](samples/), and checks
 ## License
 
 MIT
+
+---
+
+[Commit history](https://github.com/YUStulinu/Orbit/commits/main/) · [Contributors](https://github.com/YUStulinu/Orbit/graphs/contributors)
