@@ -248,7 +248,7 @@ passes over Bucharest, using the element set in [samples/](samples/), and checks
 | [AIAA 2006-6753 companion files](https://celestrak.org/publications/AIAA/2006-6753/) | test cases and reference output (data files only) |
 | [CelesTrak GP](https://celestrak.org/NORAD/elements/) | current element sets |
 | [Jonathan McDowell's TLE archive](https://planet4589.org/space/elements/) | historical element sets |
-| [NASA ISS trajectory data](https://spotthestation.nasa.gov/trajectory_data.cfm) | ISS ephemeris (CCSDS OEM) |
+| [NASA ISS trajectory data](https://nasa-public-data.s3.amazonaws.com/iss-coords/current/ISS_OEM/ISS.OEM_J2K_EPH.txt) | ISS ephemeris (CCSDS OEM) |
 | [Natural Earth](https://www.naturalearthdata.com/) | coastlines |
 
 ## License
