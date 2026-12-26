@@ -1,11 +1,11 @@
 ---
 name: satellite-pass-predictor-see-the-iss-tonight
-description: Tell the user when and where to look to see the International Space Station, the Chinese space station, Hubble or any other satellite from their location - local times, compass directions, how high it climbs, and whether the pass is actually visible (sunlit against a dark sky). Ranks the best satellites to see tonight, with an estimated brightness for the well-known ones, draws a printable sky chart of each pass with stars and the Moon, and makes a calendar file with a reminder before each one. Uses current orbital data from CelesTrak, including the newest satellites (catalog numbers from 100000), and an SGP4 propagator verified against the official test vectors. Use when the user asks when the ISS passes, what satellites they can see tonight, where a satellite is now, or to plan stargazing, satellite spotting or astrophotography, alone, with kids or with a class.
+description: Tell the user when and where to look to see the International Space Station, the Chinese space station, Hubble or any other satellite from their location - local times, compass directions, how high it climbs, and whether the pass is actually visible (sunlit against a dark sky). Ranks the best satellites to see tonight, with an estimated brightness for the well-known ones, draws a printable sky chart of each pass with stars and the Moon, and makes a calendar file with a reminder before each one. Also says which planets are up tonight. Uses current orbital data from CelesTrak, including the newest satellites (catalog numbers from 100000), and an SGP4 propagator verified against the official test vectors. Use when the user asks when the ISS passes, what satellites or planets they can see tonight, where a satellite is now, or to plan stargazing, satellite spotting or astrophotography, alone, with kids or with a class.
 metadata:
   summary: Ask "when can I see the ISS from London?" and get the passes you can actually see - local times, where it appears and vanishes, how high it climbs - from current orbital data and a propagator verified to 0.1 mm. Also ranks what to see tonight, draws a sky chart you can print, and puts each pass in your calendar with a reminder.
-  version: 0.3.0
+  version: 0.4.0
   tags: [astronomy, satellites, iss, space-station, stargazing, sgp4, celestrak, sky, sky-chart, calendar]
-  keywords: [ISS pass, see the ISS, satellite tracker, space station tonight, satellite passes, stargazing, Hubble, Tiangong, Starlink, Kuiper, sky chart, star chart, calendar reminder, night sky planner, astrophotography]
+  keywords: [planets tonight, ISS pass, see the ISS, satellite tracker, space station tonight, satellite passes, stargazing, Hubble, Tiangong, Starlink, Kuiper, sky chart, star chart, calendar reminder, night sky planner, astrophotography]
   use_cases:
     - When can I see the ISS from London this week?
     - What satellites can I see tonight from Bucharest?
@@ -138,6 +138,17 @@ passes, best first. It takes a few seconds. For each one:
 `--start`, `--min-el`, `--group`, `--catnr` and the options for files work here too. If `night` is
 null, the sky does not get dark at that place in the next 24 hours: tell the user so.
 
+### The planets and the Moon
+
+```
+sky planets --lat 51.5 --lon -0.13 --tz Europe/London
+```
+
+For Mercury, Venus, Mars, Jupiter and Saturn it says from when to when each is at least 10° up in a dark sky (`--min-el`
+changes that), where it stands highest, and about how bright it is; `not_seen` lists the others. The Moon comes with its
+lit share: a bright Moon hides faint stars and satellites. It needs no network. When the user asks what is in the sky tonight,
+run it beside `sky tonight`. A planet shines steadily and stays in its place among the stars; a satellite crosses the sky in minutes.
+
 ## 5. Files for the user: calendar and sky chart
 
 **Calendar file.** One event for each pass worth looking at, from when it appears to when it is gone:
@@ -196,13 +207,15 @@ of geography.
   can shift a pass by seconds or more, so refresh close to the time.
 - **Visibility.** It is computed from samples about 10 s apart, more for passes over 20 minutes. The edge of the earth's shadow
   is modelled without penumbra, so the satellite can appear or fade about ten seconds earlier or later.
+- **Planets.** Directions are good to about a degree and times to a few minutes, checked against NASA's JPL Horizons.
+  Uranus, Neptune, comets and eclipses are not covered.
 - **Starlink.** The group has thousands of satellites, so choose single ones by catalog number.
 
 ## Done when
 
 Check these before you tell the user that the job is finished:
 - The coordinates and the time zone are the user's, and the times you give are local times.
-- You named only passes with `worth_looking` true, or passes from `best`. If there are none, you said so.
+- You named only passes with `worth_looking` true, passes from `best`, or planets from `planets`. If there are none, you said so.
 - You passed on every entry in `warnings`, and any `accuracy` other than "good to about a second".
 - You said that the weather is not known.
 - For a calendar file: `events` is the number of passes you told the user about.

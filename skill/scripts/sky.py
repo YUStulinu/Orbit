@@ -7,10 +7,11 @@ Python's standard library (3.10+). A port of Orbit's `sky` command and its SGP4/
                          [--start 2026-12-01T18:00:00Z] [--visible-only]
                          [--ics FILE [--alarm 10]] [--chart FILE] [--force]
     python sky.py tonight --lat D --lon D [--tz ZONE | --utc-offset +02:00] [--top 5] [--group visual]
+    python sky.py planets --lat D --lon D [--tz ZONE | --utc-offset +02:00] [--start TIME] [--min-el 10]
     python sky.py where --catnr N [--time 2026-12-01T18:00:00Z]
     python sky.py demo --out DIR
 
-Element sets come from CelesTrak and are cached for two hours (ORBIT_DATA, or ~/.orbit-sky/tle).
+Planets need no network. Element sets come from CelesTrak and are cached for two hours (ORBIT_DATA, or ~/.orbit-sky/tle).
 A pass is "worth looking" when the satellite is in sunlight against a dark sky (the sun at least
 6 degrees below the horizon) while it is at least --min-el degrees up. Everything is JSON.
 """
@@ -803,6 +804,57 @@ def star_position(ra, dec, jd):
     return tuple(1e13 * x for x in (b * math.cos(z) - a * math.sin(z), a * math.cos(z) + b * math.sin(z), c))
 
 
+# The planets' orbits: a, e, i, mean longitude, longitude of perihelion, node, and their change in a century.
+# JPL's approximate elements (E. M. Standish), for 1800 to 2050. The last number is the brightness at 1 au from the sun and the earth.
+PLANETS = {
+    "Mercury": ((0.38709927, 0.20563593, 7.00497902, 252.25032350, 77.45779628, 48.33076593),
+                (0.00000037, 0.00001906, -0.00594749, 149472.67411175, 0.16047689, -0.12534081), -0.42),
+    "Venus": ((0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255),
+              (0.00000390, -0.00004107, -0.00078890, 58517.81538729, 0.00268329, -0.27769418), -4.40),
+    "Mars": ((1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891),
+             (0.00001847, 0.00007882, -0.00813131, 19140.30268499, 0.44441088, -0.29257343), -1.52),
+    "Jupiter": ((5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909),
+                (-0.00011607, -0.00013253, -0.00183714, 3034.74612775, 0.21252668, 0.20469106), -9.40),
+    "Saturn": ((9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448),
+               (-0.00125060, -0.00050991, 0.00193609, 1222.49362201, -0.41897216, -0.28867794), -8.88),
+}
+EARTH = ((1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0),
+         (0.00000562, -0.00004392, -0.01294668, 35999.37244981, 0.32327364, 0.0))
+
+
+def heliocentric(elements, t):
+    """Where a planet is, in au from the sun, on the ecliptic of J2000."""
+    a, e, i, mean_lon, peri, node = [x + dx * t for x, dx in zip(*elements)]
+    m = math.fmod(mean_lon - peri, 360.0) * DEG
+    ecc = m + e * math.sin(m)
+    for _ in range(12):
+        ecc -= (ecc - e * math.sin(ecc) - m) / (1.0 - e * math.cos(ecc))
+    x, y = a * (math.cos(ecc) - e), a * math.sqrt(1.0 - e * e) * math.sin(ecc)
+    w, n, i = (peri - node) * DEG, node * DEG, i * DEG
+    x, y = x * math.cos(w) - y * math.sin(w), x * math.sin(w) + y * math.cos(w)
+    return (x * math.cos(n) - y * math.cos(i) * math.sin(n), x * math.sin(n) + y * math.cos(i) * math.cos(n), y * math.sin(i))
+
+
+def planet_at(name, jd):
+    """A planet as a far point in the equator of date, and its magnitude (Astronomical Almanac formulas). Good to about 0.3 degrees and 0.3 magnitudes."""
+    t = (jd - 2451545.0) / 36525.0
+    now, change, base = PLANETS[name]
+    p, earth = heliocentric((now, change), t), heliocentric(EARTH, t)
+    x, y, z = [u - v for u, v in zip(p, earth)]
+    r, d = math.hypot(*p), math.hypot(x, y, z)
+    obl = 23.43928 * DEG
+    y, z = y * math.cos(obl) - z * math.sin(obl), y * math.sin(obl) + z * math.cos(obl)
+    ra, dec = math.atan2(y, x), math.asin(z / d)
+    i = math.acos(max(-1.0, min(1.0, phase_cos(p, (0.0, 0.0, 0.0), earth)))) / DEG
+    mag = base + 5.0 * math.log10(r * d) + {"Mercury": 0.0380 * i - 0.000273 * i ** 2 + 0.000002 * i ** 3, "Venus": 0.0009 * i + 0.000239 * i ** 2 - 0.00000065 * i ** 3,
+                                            "Mars": 0.016 * i, "Jupiter": 0.005 * i, "Saturn": 0.044 * i}[name]
+    if name == "Saturn":  # the rings add light by their tilt towards us
+        pole_ra, pole_dec = 40.589 * DEG, 83.537 * DEG
+        tilt = abs(math.sin(dec) * math.sin(pole_dec) + math.cos(dec) * math.cos(pole_dec) * math.cos(ra - pole_ra))
+        mag += -2.60 * tilt + 1.25 * tilt ** 2
+    return star_position(ra / DEG, dec / DEG, jd), mag
+
+
 def sunlit(r, sun):
     n = math.sqrt(sum(x * x for x in sun))
     u = [x / n for x in sun]
@@ -1282,6 +1334,40 @@ def tonight_report(a, loc, loc_name, t0, sets, warnings):
     return res
 
 
+def planets_report(a, loc, loc_name, t0):
+    """The bright planets and the moon while the sky is dark. No network: they follow from the date."""
+    obs = (a.lat * DEG, a.lon * DEG, a.alt_m / 1000.0)
+    res = {"observer": {"lat": a.lat, "lon": a.lon, "alt_m": a.alt_m, "timezone": loc_name}, "night": None, "planets": [], "not_seen": [], "moon": None,
+           "note": "times are good to a few minutes, directions to about a degree, magnitudes to about 0.3 (lower is brighter); clouds, hills and houses are not known"}
+    dark = night(obs, dt_to_jd(t0))
+    if not dark:
+        res["note"] = "the sky does not get dark here in the next 24 hours"
+        return res
+    res["night"] = {"from": fmt_local(jd_to_dt(dark[0]), loc, False), "to": fmt_local(jd_to_dt(dark[1]), loc, False)}
+    steps = max(1, int((dark[1] - dark[0]) * 288))
+    times = [dark[0] + (dark[1] - dark[0]) * k / steps for k in range(steps + 1)]
+
+    def seen(place):
+        """From, highest and to, above --min-el in the dark; None if it stays below."""
+        up = [(jd, *look_angles(obs, teme_to_ecef(place(jd), jd))[:2]) for jd in times]
+        up = [x for x in up if x[2] >= a.min_el * DEG]
+        if not up:
+            return None
+        at = lambda x: point(jd_to_dt(x[0]), loc, x[2] / DEG, x[1] / DEG)
+        return {"seen_from": at(up[0]), "seen_highest": at(max(up, key=lambda x: x[2])), "seen_to": at(up[-1])}
+
+    for name in PLANETS:
+        when = seen(lambda jd: planet_at(name, jd)[0])
+        if when:
+            res["planets"].append({"name": name, **when, "magnitude_estimate": r1(planet_at(name, times[len(times) // 2])[1])})
+        else:
+            res["not_seen"].append({"name": name, "why": f"not {a.min_el:g} degrees up while the sky is dark"})
+    res["planets"].sort(key=lambda p: p["magnitude_estimate"])
+    when = seen(moon_position)
+    res["moon"] = {"lit_percent": int(go_round(100 * moon_at(obs, times[len(times) // 2])[1])), **(when or {"why": f"not {a.min_el:g} degrees up while the sky is dark"})}
+    return res
+
+
 # --- files: calendar and sky chart ----------------------------------------------------------------------
 
 def check_outputs(paths, force):
@@ -1664,8 +1750,8 @@ def demo(ap, out, force):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python sky.py", description="When and where to look for a satellite.")
-    ap.add_argument("command", choices=["find", "passes", "tonight", "where", "demo"])
+    ap = argparse.ArgumentParser(prog="python sky.py", description="When and where to look for a satellite or a planet.")
+    ap.add_argument("command", choices=["find", "passes", "tonight", "planets", "where", "demo"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("--lat", type=float)
     ap.add_argument("--lon", type=float)
@@ -1711,13 +1797,16 @@ def main(argv=None):
         emit(res)
         return 0
 
-    if a.command in ("passes", "tonight"):
+    if a.command in ("passes", "tonight", "planets"):
         if a.lat is None or a.lon is None or not -90 <= a.lat <= 90 or not -180 <= a.lon <= 180:
             fail("--lat (-90..90) and --lon (-180..180) are required")
         if not 1 <= a.hours <= 240 or not 0 <= a.min_el <= 90 or not -500 <= a.alt_m <= 9000:
             fail("--hours 1..240, --min-el 0..90, --alt-m -500..9000")
         if not 0 <= a.alarm <= 1440 or not 1 <= a.top <= 50:
             fail("--alarm 0..1440 minutes, --top 1..50")
+        if a.command == "planets":
+            emit(planets_report(a, *time_zone(a.tz, a.utc_offset), parse_time(a.start).replace(microsecond=0)))
+            return 0
         if a.command == "tonight" and not (a.catnr or a.sat or a.group):
             a.group = "visual"
         check_outputs([a.ics, a.chart], a.force)
